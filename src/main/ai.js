@@ -5,20 +5,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Friendly, isWin, isMac, base } from './util.js';
 
-const API = 'http://127.0.0.1:11434';
+const API = process.env.MOTE_OLLAMA || 'http://127.0.0.1:11434';   // tests talk to a pretend one
 let model;
 
 async function tags() {
   const r = await fetch(`${API}/api/tags`, { signal: AbortSignal.timeout(1500) });
   return (await r.json()).models.map((m) => m.name).filter((n) => !/embed|bge|nomic/i.test(n));
 }
-export async function ready() {
+export async function ready(signal) {
   let list;
   try { list = await tags(); } catch {
     const exe = [isWin && path.join(process.env.LOCALAPPDATA ?? '', 'Programs/Ollama/ollama.exe'), isMac && '/usr/local/bin/ollama', isMac && '/opt/homebrew/bin/ollama', isMac && '/Applications/Ollama.app/Contents/Resources/ollama'].find((p) => p && fs.existsSync(p));
     if (!exe) throw new Friendly('Writing and translating need Ollama, a free app that keeps everything on your computer. Get it at ollama.com.');
     spawn(exe, ['serve'], { windowsHide: true, detached: true, stdio: 'ignore' }).unref();
-    for (let i = 0; i < 40 && !list; i++) { await new Promise((r) => setTimeout(r, 300)); list = await tags().catch(() => null); }
+    for (let i = 0; i < 40 && !list; i++) { signal?.throwIfAborted(); await new Promise((r) => setTimeout(r, 300)); list = await tags().catch(() => null); }
     if (!list) throw new Friendly('Ollama did not start. Open it yourself, then try again.');
   }
   if (!list.length) throw new Friendly('Ollama has no language model yet. In a terminal, run: ollama pull qwen3:4b-instruct');
@@ -27,7 +27,7 @@ export async function ready() {
 }
 
 export async function chat(system, user, { signal, onText, json, max = 24000 } = {}) {
-  await ready();
+  await ready(signal); signal?.throwIfAborted();
   const cut = user.length > max;
   const r = await fetch(`${API}/api/chat`, {
     method: 'POST', signal,

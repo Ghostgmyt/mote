@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { root, base, isMac, isWin, kindOf, niceSize, tmpFile, outPath, Friendly, ffmpegPath, homeDir, sweep } from './util.js';
+import { root, base, isMac, isWin, kindOf, niceSize, tmpFile, outPath, Friendly, ffmpegPath, homeDir, sweep, task } from './util.js';
 import * as host from './host.js';
 import * as ai from './ai.js';
 import { all, byId, fitting, kindsOf, score } from './actions/index.js';
@@ -151,9 +151,19 @@ const plain = (e) => {
   return 'That did not work. The original is untouched.';
 };
 async function runAction({ job, id, input, opt }) {
-  const ac = new AbortController(); jobs.set(job, ac);
-  const c = { ...input, opt, signal: ac.signal, progress: (p, note) => say('progress', { job, p, note }), onText: (t) => say('partial', { job, text: t }) };
+  const ac = new AbortController(), made = new Set(), told = (ch, v) => { if (!ac.signal.aborted) say(ch, { job, ...v }); }; jobs.set(job, ac);
+  const c = { ...input, opt, signal: ac.signal, progress: (p, note) => told('progress', { p, note }), onText: (t) => told('partial', { text: t }) };
+  // Stop answers at once, whatever the tool is in the middle of. The tool itself ends at its next step, and then whatever it had made so far is cleared away.
+  const halt = new Promise((r) => ac.signal.addEventListener('abort', () => r({ stopped: true }), { once: true })), work = task.run({ signal: ac.signal, made }, () => doAction(c, id, input, opt));
+  work.then((r) => r, () => null).then(async (r) => { if (!ac.signal.aborted) return; for (const [a, b] of r?.undo ?? []) await fsp.rename(a, b).catch(() => {}); for (const p of made) await fsp.rm(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch((e) => console.error('left behind', e.message)); });
   try {
+    const r = await Promise.race([work, halt]); if (r.stopped || ac.signal.aborted) return { stopped: true };
+    if (r.undo) { lastUndo = r.undo; r.undo = true; }
+    return r;
+  } catch (e) { return e.name === 'AbortError' || ac.signal.aborted ? { stopped: true } : { error: plain(e) }; }
+  finally { jobs.delete(job); }
+}
+async function doAction(c, id, input, opt) {
     let r;
     if (id === 'answer') r = { text: await ai.chat('You are a helpful assistant inside a small desktop tool. Answer in plain words, briefly. If you are not sure or it depends on recent events, say so.', opt, c) };
     else if (id === 'free') r = await free(c, input, opt);
@@ -166,12 +176,9 @@ async function runAction({ job, id, input, opt }) {
       if (a.options && typeof opt === 'number') c.opt = a.options[opt].value;
       r = await a.run(c);
     }
-    if (r.undo) { lastUndo = r.undo; r.undo = true; }
     if (r.files) { const before = input.files?.length === 1 && r.files.length === 1 ? fs.statSync(input.files[0], { throwIfNoEntry: false })?.size : null; r.count = r.files.length; r.items = (await Promise.all(r.files.slice(0, 5).map(describe))).filter(Boolean); if (before && r.items[0]?.bytes < before * 0.97 && /small/.test(r.items[0].name)) r.items[0].was = niceSize(before); }
     if (r.replace) r.canPaste = !!(input.fromSelection && (ctx.hwnd || isMac));
     return r;
-  } catch (e) { return e.name === 'AbortError' || ac.signal.aborted ? { stopped: true } : { error: plain(e) }; }
-  finally { jobs.delete(job); }
 }
 /** Passes a question to Claude or ChatGPT: through their own app if it is installed, otherwise in the browser. */
 async function bigger(who, input, q, c) {

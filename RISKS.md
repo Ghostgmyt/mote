@@ -116,3 +116,14 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 11 | The wrong city | Guessed from the time zone, one click to change | Tested |
 | 12 | The camera stays on | It stops as soon as the mirror is left or Mote closes | Tested with a pretend camera |
 | 13 | No camera, or it is not allowed | A plain message | Tested for not allowed |
+
+## Stopping (28 December)
+| # | What could happen | Protection | Status |
+|---|---|---|---|
+| 1 | Stop cannot be pressed, because the words coming in push it away | It sits still at the top and answers the moment it is touched. This was a real bug | Tested: the old version fails 8 of 12 |
+| 2 | A tool does not listen for Stop | One shared stop covers every tool. It answers at once, whatever the tool is doing | Tested on 20 tools |
+| 3 | Half-made files are left behind, or pages keep being saved | Every file a job names is cleared away if it was stopped. Your originals are never on that list | Tested |
+| 4 | Stopping leaves a hidden Word or Excel open | Mote closes the one it started, and only that one | Tested |
+| 5 | Trying again straight after Stop fails, because the old Word is still closing | Office jobs take turns | Tested |
+| 6 | Reading aloud cannot be stopped | It has a Stop, also after closing and opening Mote | Tested with a pretend voice |
+| 7 | Sending to another computer cannot be stopped | Press the device again | Not checked between two real computers |

@@ -3,7 +3,7 @@ import { BrowserWindow, ipcMain, session } from 'electron';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { tmpFile, root, Friendly } from './util.js';
+import { tmpFile, root, Friendly, task, goOn } from './util.js';
 
 let win, ready, seq = 0;
 const jobs = new Map();
@@ -54,16 +54,18 @@ export async function htmlToPdf(body, out) {
 }
 
 export async function withPage(url, fn, { width = 1280, height = 900 } = {}) {
+  goOn(); const signal = task.getStore()?.signal, end = () => { if (!w.isDestroyed()) w.destroy(); };
   const ses = session.fromPartition('visit');
   ses.setPermissionRequestHandler((_w, _p, cb) => cb(false));
   ses.removeAllListeners('will-download'); ses.on('will-download', (e) => e.preventDefault());
   const w = new BrowserWindow({ show: false, width, height, webPreferences: { session: ses, sandbox: true, backgroundThrottling: false } });
   w.webContents.setAudioMuted(true); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  signal?.addEventListener('abort', end, { once: true });
   try {
-    const t = setTimeout(() => w.webContents.stop(), 25000);
-    await w.loadURL(url).catch((e) => { if (!/ERR_ABORTED/.test(e.message)) throw new Friendly('That page did not open. Check the link and your connection.'); });
-    clearTimeout(t);
-    await new Promise((r) => setTimeout(r, 1200));
+    const t = setTimeout(() => { if (!w.isDestroyed()) w.webContents.stop(); }, 25000);
+    await w.loadURL(url).catch((e) => { goOn(); if (!/ERR_ABORTED/.test(e.message)) throw new Friendly('That page did not open. Check the link and your connection.'); });
+    clearTimeout(t); goOn();
+    await new Promise((r) => setTimeout(r, 1200)); goOn();
     return await fn(w);
-  } finally { w.destroy(); }
+  } finally { signal?.removeEventListener('abort', end); end(); }
 }

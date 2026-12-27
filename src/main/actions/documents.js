@@ -1,9 +1,10 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { PDFDocument, PDFName, PDFNumber, PDFRawStream, StandardFonts, degrees, rgb } from 'pdf-lib';
 import sharp from 'sharp';
-import { Friendly, isWin, outPath, tmpFile, run, readText, kindOf } from '../util.js';
+import { Friendly, isWin, outPath, tmpFile, run, readText, kindOf, goOn } from '../util.js';
 import { officeScript, ocr } from '../host.js';
 import { drawPdf, pdfText, htmlToPdf } from '../pages.js';
 import { jpegOf } from './images.js';
@@ -18,11 +19,14 @@ const officeApp = { doc: 'Winword.exe', sheet: 'excel.exe', slides: 'powerpnt.ex
 const offices = {};
 async function hasOffice(kind) {
   if (!isWin) return false;
-  return offices[kind] ??= await run('reg', ['query', `HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${officeApp[kind]}`]).then(() => true, () => false);
+  return offices[kind] ??= await run('reg', ['query', `HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${officeApp[kind]}`], { signal: null }).then(() => true, () => false);
 }
 const libre = () => ['C:/Program Files/LibreOffice/program/soffice.exe', '/Applications/LibreOffice.app/Contents/MacOS/soffice', '/usr/bin/soffice'].find((p) => fs.existsSync(p));
 
-async function office(file, out, to, signal) {
+/** One at a time, and the next begins only when the last Office is really gone. Otherwise one that is being stopped could take the new one down with it. */
+let officeTurn = Promise.resolve();
+function office(file, out, to, signal) { const p = officeTurn.then(() => { signal?.throwIfAborted(); return useOffice(file, out, to, signal); }); officeTurn = p.catch(() => {}); return p; }
+async function useOffice(file, out, to, signal) {
   // Office only ever opens a throwaway copy. If it is stopped halfway, Office blacklists the file it had open, and that must never be the person's own.
   const tmp = tmpFile(path.extname(out)), copy = tmpFile(path.extname(file)), limit = AbortSignal.timeout(180000); let pid;
   await fsp.copyFile(file, copy); await fsp.chmod(copy, 0o666);
@@ -31,7 +35,7 @@ async function office(file, out, to, signal) {
   signal?.addEventListener('abort', close); limit.addEventListener('abort', close);
   try {
     signal?.throwIfAborted();
-    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', officeScript, '-In', copy, '-Out', tmp, '-To', to], { onOut: (d) => { if (!pid && (pid = /PID=(\d+)/.exec(d)?.[1]) && ended) close(); } });
+    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', officeScript, '-In', copy, '-Out', tmp, '-To', to], { signal: null, onOut: (d) => { if (!pid && (pid = /PID=(\d+)/.exec(d)?.[1]) && ended) close(); } });
   } catch (e) {
     signal?.throwIfAborted();
     if (limit.aborted) throw new Friendly('Office took too long with this file. Try opening it there first.');
@@ -75,7 +79,7 @@ export async function textOf(file, { signal, progress } = {}) {
     const t = await pdfText(file, signal);
     if (t.replace(/\s/g, '').length > 20) return t;
     const parts = [];
-    await drawPages(file, { scale: 2, max: 40 }, async (png, i, n) => { const p = tmpFile('.png'); await fsp.writeFile(p, png); parts.push(await ocr(p)); await fsp.rm(p, { force: true }); progress?.(i / n, `Reading page ${i} of ${n}`); }, signal);
+    await drawPages(file, { scale: 2, max: 40 }, async (png, i, n) => { const p = tmpFile('.png'); await fsp.writeFile(p, png); goOn(); parts.push(await ocr(p)); await fsp.rm(p, { force: true }); progress?.(i / n, `Reading page ${i} of ${n}`); }, signal);
     return parts.join('\n\n');
   }
   if (k === 'image') { const p = tmpFile('.png'); await sharp(await jpegOf(file)).png().toFile(p); try { return await ocr(p); } finally { await fsp.rm(p, { force: true }); } }
@@ -86,8 +90,9 @@ export async function textOf(file, { signal, progress } = {}) {
 }
 
 export async function drawPages(file, opts, each, signal) {
-  let chain = Promise.resolve();
-  await drawPdf(file, opts, (m) => { chain = chain.then(() => each(Buffer.from(m.png), m.page, m.total)); chain.catch(() => {}); }, signal);
+  // Pages arrive as messages, outside the job they belong to, so each one is tied back to it. After Stop no further page is touched, and the one being saved is finished first so it can be cleared away.
+  const page = AsyncLocalStorage.bind((m) => { signal?.throwIfAborted(); goOn(); return each(Buffer.from(m.png), m.page, m.total); }); let chain = Promise.resolve();
+  try { await drawPdf(file, opts, (m) => { chain = chain.then(() => page(m)); chain.catch(() => {}); }, signal); } catch (e) { await chain.catch(() => {}); throw e; }
   await chain;
 }
 

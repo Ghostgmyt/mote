@@ -3,6 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { app } from 'electron';
 
 export const isWin = process.platform === 'win32';
@@ -10,6 +11,11 @@ export const isMac = process.platform === 'darwin';
 export const root = path.resolve(import.meta.dirname, '../..');
 /** Where Mote was installed. The big parts (FFmpeg, the offline tools) stay there, also when a newer version of the code runs from the updates folder. */
 export const base = process.env.MOTE_BASE || root;
+
+/** The job that is running right now, whoever asks: its stop signal, and every new file it has named. One place, so no tool can forget about Stop. */
+export const task = new AsyncLocalStorage();
+/** Called between steps. Ends the job if the person pressed Stop. */
+export const goOn = () => task.getStore()?.signal.throwIfAborted();
 
 const KINDS = {
   image: 'png jpg jpeg webp avif heic heif gif bmp tif tiff svg ico',
@@ -68,6 +74,7 @@ export function sweep(all) {
 const reserved = new Set();
 /** A path beside `src` that does not exist yet. Never returns an existing file. */
 export function outPath(src, ext, tag = '') {
+  goOn();
   let dir = src ? path.dirname(src) : homeDir();
   const inTmp = src && path.resolve(src).startsWith(path.resolve(os.tmpdir(), 'mote') + path.sep);
   if (inTmp) dir = homeDir();
@@ -76,7 +83,7 @@ export function outPath(src, ext, tag = '') {
   const suffix = ext ?? path.extname(src);
   for (let i = 1; ; i++) {
     const p = path.join(dir, `${base}${tag ? ` ${tag}` : ''}${i > 1 ? ` (${i})` : ''}${suffix}`);
-    if (!fs.existsSync(p) && !reserved.has(p)) { reserved.add(p); setTimeout(() => reserved.delete(p), 60000).unref(); return p; }
+    if (!fs.existsSync(p) && !reserved.has(p)) { reserved.add(p); task.getStore()?.made.add(p); setTimeout(() => reserved.delete(p), 60000).unref(); return p; }
   }
 }
 
@@ -88,9 +95,9 @@ export function stamp(d = new Date()) {
 /** An error whose message is written for the person using the app. */
 export class Friendly extends Error {}
 
-export function run(cmd, args, { signal, onOut, input, cwd } = {}) {
+export function run(cmd, args, { signal = task.getStore()?.signal, onOut, input, cwd } = {}) {
   return new Promise((res, rej) => {
-    const p = spawn(cmd, args, { windowsHide: true, signal, cwd });
+    const p = spawn(cmd, args, { windowsHide: true, cwd, ...(signal ? { signal } : {}) });   // null: this one must not be stopped from here
     let out = '', err = '';
     p.stdout.setEncoding('utf8').on('data', (d) => { out += d; onOut?.(d); });
     p.stderr.setEncoding('utf8').on('data', (d) => { err = (err + d).slice(-8000); onOut?.(d); });
@@ -137,6 +144,7 @@ export async function ff(args, out, { signal, progress, duration } = {}) {
 }
 
 export async function readText(file, max = 400000) {
+  goOn();
   const h = await fsp.open(file);
   try {
     const b = Buffer.alloc(max);
