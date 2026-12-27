@@ -1,0 +1,142 @@
+// The black shape at the top of the screen: what it shows when it is small, and how it moves between sizes.
+import * as glass from './glass.js';
+import { Spring, onFrame, wake, still } from './spring.js';
+const $ = (id) => document.getElementById(id), body = document.body;
+export const TOP_W = 880, SIDE_W = 440, OPEN_W = 790, NOTCH_W = 800, ZONES_W = 560, SIDE_OPEN = 384;
+const sp = (x, speed, damp = 1, eps = 0.03) => new Spring(x, { speed, bounce: 1 - damp, eps });
+const w = sp(170, 0.4), h = sp(0, 0.4), r = sp(10, 0.4), f = sp(0, 0.3), cy = sp(400, 0.42);
+export const live = { song: null, cover: 0, bar: 0, notch: { w: 0, h: 0 }, timer: null, job: null, recording: null, mac: false, glass: false, stay: 'auto', verse: null, at: 'top', y: 0.5, H: 800, near: false };
+export const side = () => live.at !== 'top';
+let mode = 'tucked', peekW = 372, peekH = 60, tall = 200, peekT, onMode = () => {}, compactW = 200, icons = {};
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+export const svg = (n) => { const t = document.createElement('template'); t.innerHTML = icons[n] ?? n; return t.content.firstChild; };   // icons come from our own bundled set
+/** An icon in a soft round, for lists. */
+export const disc = (n) => { const i = el('i', 'di'); i.append(svg(n)); return i; };
+/** An icon in a round tinted with its own colour, for messages. */
+export const notice = (n) => { const i = el('i', 'no'), s = svg(n); i.dataset.hue = s.dataset?.hue ?? 'graphite'; i.append(s); return i; };
+/** The same icon on a small coloured tile, for the list of copies. */
+export const tile = (n) => { const i = el('i', 'ti'), s = svg(n); i.dataset.hue = s.dataset.hue ?? 'graphite'; i.append(s); return i; };
+export const useIcons = (i) => { icons = i; };
+export const listenMode = (fn) => { onMode = fn; };
+export const wave = (n = 4) => { const e = el('span', 'wave'); for (let i = 0; i < n; i++) e.append(el('i')); return e; };
+export const ring = (p, c) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 20 20'); s.setAttribute('class', 'ring'); if (c) s.style.setProperty('--c', c); for (let i = 0; i < 2; i++) { const k = document.createElementNS(s.namespaceURI, 'circle'); for (const [a, v] of [['cx', 10], ['cy', 10], ['r', 8], ['pathLength', 100]]) k.setAttribute(a, v); s.append(k); } setRing(s, p); return s; };
+export const setRing = (s, p) => { s.lastChild.style.strokeDasharray = `${Math.max(0.01, Math.min(1, p)) * 100} 200`; };
+export const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)), hh = Math.floor(s / 3600), z = (n) => String(n).padStart(2, '0'); return hh ? `${hh}:${z(Math.floor((s % 3600) / 60))}:${z(s % 60)}` : `${Math.floor(s / 60)}:${z(s % 60)}`; };
+
+// ---------- What it is ----------
+const busyNow = () => !!(live.recording || live.job || live.timer || live.song?.playing);
+/** Where it rests when nobody is using it. On Windows it stays out of sight whenever a window is using the top of the screen. */
+const restMode = () => (side() ? (live.cover === 2 ? 'tucked' : busyNow() && live.stay === 'always' ? 'compact' : live.near && live.stay === 'always' ? 'compact' : live.near || live.stay === 'always' ? 'lip' : 'tucked') : live.cover === 2 ? 'tucked' : live.stay === 'always' ? 'compact' : live.mac && live.bar ? (busyNow() ? 'compact' : 'tucked') : live.cover ? 'tucked' : busyNow() ? 'compact' : 'lip');
+export const isSmall = () => ['tucked', 'lip', 'compact', 'peek'].includes(mode);
+export const now = () => mode;
+function size() {
+  if (side()) switch (mode) { case 'open': return [SIDE_OPEN, tall, 28, 12]; case 'zones': return [180, 330, 28, 12]; case 'peek': return [Math.min(SIDE_OPEN, peekW), peekH, 24, 10]; case 'compact': return busyNow() ? [42, 84, 15, 9] : [36, 64, 14, 9]; case 'lip': return [5, 76, 4, 0]; default: return [0, 76, 4, 0]; }
+  const n = live.notch, rest = Math.max(live.bar, 0) || 32;
+  switch (mode) {
+    case 'open': return [n.h ? NOTCH_W : OPEN_W, tall, 30, 12];
+    case 'zones': return [n.h ? n.w + 430 : ZONES_W, 100 + n.h, 30, 12];
+    case 'peek': return [Math.max(peekW, n.w + 60), peekH + n.h, 24, 10];
+    case 'compact': { const wide = live.verse && live.song?.playing ? verseW : busyNow() ? compactW : live.mac ? 170 : 120; return [n.w ? n.w + (busyNow() ? (live.verse ? 2 * Math.min(210, verseW / 2) : 84) : 0) : wide, n.h || rest, n.h ? 10 : Math.min(13, rest / 2.3), live.mac ? 6 : 8]; }
+    case 'lip': return [104, 5, 4, 0];
+    default: return [120, 0, 4, 0];
+  }
+}
+/** On the side, the shape grows around the spot the person chose, but never off the screen. */
+const middle = (H) => { const m = H / 2 + 18; return Math.min(live.H - m, Math.max(m, live.y * live.H)); };
+function move(before) {
+  const [W, H, R, F] = size(), up = side() ? W < w.to - 1 : H < h.to - 1, bigger = !up && ['open', 'zones'].includes(mode) && mode !== before;
+  // Growing has a touch of life in it, settling has none.
+  const [sW, sH, d] = bigger ? [0.36, 0.36, 0.8] : up ? [0.3, 0.3, 0.94] : [0.32, 0.32, 0.86];
+  w.tune(sW, 1 - d).go(W); h.tune(sH, 1 - d).go(H); r.tune(sH).go(R); f.tune(0.3).go(F); cy.go(middle(H));
+  const n = live.notch.h; for (const id of ['peek', 'zones']) $(id).style.marginTop = n ? `${n}px` : '';
+  // Beside a notch the buttons sit left and right of it, so no height is wasted above them.
+  body.classList.toggle('notched', !!n && !side()); $('inner').style.setProperty('--nh', `${n}px`); $('inner').style.setProperty('--nw', `${live.notch.w}px`);
+  wake();
+}
+let verseW = 200;
+export function go(next) {
+  if (live.glass) { if (['open', 'zones', 'peek'].includes(next)) glass.start(behind); else glass.pause(); }
+  const before = mode; mode = next; if (['open', 'zones'].includes(before) && next !== before) overIt = false;   // forget the pointer, or a later message would wait for it forever
+ body.classList.toggle('big', ['open', 'zones', 'peek'].includes(next));
+  $('compact').classList.toggle('on', next === 'compact'); $('peek').classList.toggle('on', next === 'peek'); if (next !== 'peek') delete body.dataset.peek; $('zones').classList.toggle('on', next === 'zones'); $('inner').classList.toggle('on', next === 'open'); body.dataset.m = next;
+  if (next !== 'peek') clearTimeout(peekT); move(before); beat(); if (before !== next) onMode(next, before);
+}
+let behind = () => null; export const useBehind = (f) => { behind = f; }; glass.listen(() => wake());
+/** The pointer is coming: have the picture ready before it arrives. */
+export const expect = () => { if (live.glass && live.cover !== 2 && isSmall()) { glass.start(behind); glass.pause(); } };
+export const rest = () => { if (mode !== 'peek') go(restMode()); };
+/** Called when the music, a timer or the windows underneath change. */
+export function refresh() { drawCompact(); if (['tucked', 'lip', 'compact'].includes(mode)) go(restMode()); else beat(); }
+export const setTall = (t) => { tall = t; if (mode === 'open') { move('open'); } };
+
+let faces = '';
+function drawCompact() {
+  const [a, b] = $('compact').querySelectorAll('.slot'), s = live.song, key = [s?.song, s?.playing, !!s?.art, s?.tint, !!live.timer, !!live.job, !!live.recording, live.at].join(); compactW = live.timer || live.recording ? 196 : 172;
+  if (key !== faces) {
+    faces = key; a.replaceChildren(); b.replaceChildren();
+    if (live.recording) { a.append(el('i', 'rec')); b.append(el('span', 'n')); }
+    else if (live.job) { a.append(svg('sparkles')); b.append(ring(live.job.p ?? 0.05, '#fff')); }
+    else if (live.timer) { if (s?.playing && s.art) { const im = el('img'); im.src = s.art; im.alt = ''; a.append(im); } else a.append(ring(1)); b.append(el('span', 'n')); }
+    else if (s?.playing) { if (s.art) { const im = el('img'); im.src = s.art; im.alt = ''; a.append(im); } else a.append(svg('music')); const v = wave(); v.style.setProperty('--tint', s.tint); b.append(v); }
+    else if (side()) a.append(svg('sparkles'));
+  }
+  tick();
+}
+/** The line being sung, in the small island. Its width follows the words. */
+const ruler = document.createElement('canvas').getContext('2d');
+export function sing(text) {
+  if (side()) text = null; const had = live.verse; live.verse = text; let v = $('compact').querySelector('.verse'); if (!v) { v = el('span', 'verse'); $('compact').children[0].after(v); }
+  if (had === text && v.textContent === (text ?? '')) return; if (text != null) { ruler.font = `600 13px ${getComputedStyle(body).fontFamily}`; verseW = Math.min(520, Math.max(172, ruler.measureText(text || '').width + 92)); }
+  const n = el('span', 'verse', text ?? ''); n.dir = 'auto'; v.replaceWith(n); if (text && !still.matches) n.animate([{ opacity: 0, transform: 'translateY(7px)' }, { opacity: 1, transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.22,1,.36,1)' }); if (mode === 'compact') move('compact');
+}
+export function tick() {
+  const n = $('compact').querySelector('.n'), rg = $('compact').querySelector('.ring'); if (live.recording) { if (n) n.textContent = clock(Date.now() - live.recording); }
+  else if (live.job) { if (rg) setRing(rg, live.job.p ?? 0.05); } else if (live.timer) { const left = live.timer.end - Date.now(); if (n) n.textContent = clock(left); if (rg) setRing(rg, left / live.timer.total); }
+}
+// The little bars. Ten gentle steps a second look the same as a hundred and forty, and cost almost nothing.
+let beatT; const beatOn = () => live.song?.playing && !still.matches && document.querySelector('.layer.on .wave, #inner.on .wave');
+export function beat() {
+  clearInterval(beatT); beatT = null; const all = document.querySelectorAll('.wave i'); if (!beatOn()) { all.forEach((i) => { i.style.transform = ''; }); return; }
+  const step = () => { const t = performance.now() / 1000; for (const wv of document.querySelectorAll('.layer.on .wave, #inner.on .wave')) [...wv.children].forEach((i, k) => { i.style.transform = `scaleY(${(0.26 + 0.68 * Math.abs(Math.sin(t * (2.1 + k * 0.63) + k * 1.7) * Math.cos(t * 1.3 + k))).toFixed(2)})`; }); };
+  step(); beatT = setInterval(step, 150);
+}
+
+// ---------- A short look at something, then away ----------
+const queue = [];
+export function peek(node, { ms = 3200, width = 372, height = 60, click, urgent, mood = '' } = {}) {
+  if (live.cover === 2 && !urgent) return; if (!isSmall()) return; if (mode === 'peek' && !urgent) { if (queue.length < 4) queue.push([node, { ms, width, height, click, mood }]); return; }
+  $('peek').replaceChildren(...node); body.dataset.peek = mood; $('peek').onclick = click ?? null; peekW = width; peekH = height; go('peek'); clearTimeout(peekT); const end = () => { if (overIt) { peekT = setTimeout(end, 700); return; } clearTimeout(peekT); mode = 'compact'; const q = queue.shift(); q ? peek(...q) : go(restMode()); }; peekT = setTimeout(end, ms);
+}
+let overIt = false; export const setOver = (v) => { overIt = v; };
+export const endPeek = () => { queue.length = 0; if (mode === 'peek') { clearTimeout(peekT); mode = 'compact'; go(restMode()); } };
+export function glow(color) { if (still.matches) return; const g = $('light-run'); g.style.setProperty('--glow', color); g.classList.remove('go'); void g.offsetWidth; g.classList.add('go'); }
+
+// ---------- Drawing ----------
+const panel = $('panel'), fl = $('fl'), fr = $('fr'), lr = $('light-run');
+const GAP = 8, floats = () => live.glass && !live.notch.h;
+export const box = () => { if (side()) { const [W, H, , F] = size(), g = floats() && W > 10 ? GAP : 0, c = middle(H), ww = W && Math.max(W, 12) + g; return { x: live.at === 'right' ? SIDE_W - ww : 0, y: c - H / 2 - F, w: ww, h: H + 2 * F }; } const [W, H, , F] = size(); return { x: TOP_W / 2 - W / 2 - F, y: 0, w: W + 2 * F, h: H }; };
+export function draw() {
+  if (side()) return drawSide();
+  const W = Math.max(0, w.x), H = Math.max(0, h.x), x = TOP_W / 2 - W / 2, R = Math.max(0, Math.min(r.x, H / 2, W / 2)), F = Math.max(0, Math.min(f.x, H / 2)), seen = H > 0.4 ? 'visible' : 'hidden';
+  panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (seen === 'hidden') return;
+  if (floats()) {
+    // It hangs from the top edge like the black one. The glass itself is drawn taller, so its upper rim is off the screen and no line shows there.
+    const k = ['open', 'zones', 'peek'].includes(mode) || glass.amount() ? glass.draw(x, -48, W, H + 48, R) : 0; if (k && k < 1) wake();
+    fl.style.visibility = fr.style.visibility = 'hidden'; panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`; panel.style.background = `rgb(0 0 0/${(glass.ready() ? 1 - k : 1).toFixed(3)})`; return;
+  }
+  panel.style.background = '';
+  panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`;
+  fl.style.transform = `translate(${(x - 12 + 0.3).toFixed(2)}px,0) scale(${(F / 12).toFixed(3)})`; fr.style.transform = `translate(${(x + W - 0.3).toFixed(2)}px,0) scale(${(F / 12).toFixed(3)})`;
+  if (lr.classList.contains('go')) { lr.style.width = panel.style.width; lr.style.height = panel.style.height; lr.style.transform = panel.style.transform; lr.style.borderRadius = panel.style.borderRadius; }
+}
+function drawSide() {
+  const W = Math.max(0, w.x), H = Math.max(0, h.x), right = live.at === 'right', gone = W < 0.4, seen = gone ? 'hidden' : 'visible'; panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (gone) return;
+  const gl = floats(), g = gl ? Math.min(GAP, Math.max(0, W - 8) * 0.4) : 0, x = right ? SIDE_W - W - g : g, y = cy.x - H / 2, R = Math.max(0, Math.min(r.x, H / 2, gl ? W / 2 : W)), F = Math.max(0, Math.min(f.x, W / 2)), q = `${R.toFixed(2)}px`;
+  panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px)`; panel.style.borderRadius = gl ? q : right ? `${q} 0 0 ${q}` : `0 ${q} ${q} 0`;
+  if (gl) { fl.style.visibility = fr.style.visibility = 'hidden'; const k = ['open', 'zones', 'peek'].includes(mode) || glass.amount() ? glass.draw(x, y, W, H, R) : 0; if (k && k < 1) wake(); if (mode !== 'lip') panel.style.background = `rgb(0 0 0/${(glass.ready() ? 1 - k : 1).toFixed(3)})`; else panel.style.background = ''; }
+  else { panel.style.background = ''; const e = right ? SIDE_W - 12 : 0, s = (F / 12).toFixed(3); fl.style.transform = `translate(${e}px,${(y - 12 + 0.3).toFixed(2)}px) scale(${s})`; fr.style.transform = `translate(${e}px,${(y + H - 0.3).toFixed(2)}px) scale(${s})`; }
+  if (lr.classList.contains('go')) { lr.style.width = panel.style.width; lr.style.height = panel.style.height; lr.style.transform = panel.style.transform; lr.style.borderRadius = panel.style.borderRadius; }
+}
+/** Puts the shape straight to its place, with no travel. Used when it changes edge. */
+export const jump = () => { const [, H] = size(); cy.set(middle(H)); if (side()) { w.set(0); h.set(76); } else { h.set(0); w.set(120); } faces = ''; };
+export const moving = () => w.moving || h.moving;

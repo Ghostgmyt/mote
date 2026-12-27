@@ -1,0 +1,55 @@
+// Liquid glass. Takes the picture of the screen behind the island and bends it the way a thick piece of glass would: strongest at the rim, soft in the middle.
+// The picture stays on the graphics chip. It is never saved or sent. It only runs while the island is open.
+const VS = `#version 300 es
+in vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`;
+const FS = `#version 300 es
+precision highp float;uniform sampler2D t;uniform vec4 box;uniform vec2 res,off,disp;uniform float rad,dpr,on,dark;out vec4 o;
+float sd(vec2 q,vec2 b,float r){vec2 d=abs(q)-b+r;return min(max(d.x,d.y),0.)+pow(pow(max(d.x,0.),2.4)+pow(max(d.y,0.),2.4),1./2.4)-r;}
+vec3 tap(vec2 c,float l){return textureLod(t,clamp((off+c)/disp,vec2(.001),vec2(.999)),l).rgb;}
+vec3 soft(vec2 c,float r,float l){vec3 s=tap(c,l)*2.;float a=.6;for(int i=0;i<10;i++){float k=sqrt((float(i)+.7)/10.);a+=2.39996;s+=tap(c+vec2(cos(a),sin(a))*r*k,l);}return s/12.;}
+void main(){
+ vec2 c=vec2(gl_FragCoord.x,res.y-gl_FragCoord.y)/dpr,h=box.zw*.5,q=c-box.xy-h;float d=sd(q,h,rad);float a=clamp(.5-d*dpr,0.,1.);if(a<=0.){o=vec4(0.);return;}
+ vec2 e=vec2(.75,0.);vec2 n=normalize(vec2(sd(q+e.xy,h,rad)-sd(q-e.xy,h,rad),sd(q+e.yx,h,rad)-sd(q-e.yx,h,rad))+1e-5);
+ float band=min(26.,min(h.x,h.y)),x=clamp(1.+d/band,0.,1.),bend=1.-sqrt(max(0.,1.-x*x));        // the slope of a rounded rim
+ vec2 push=-n*bend*band*1.5;float blur=mix(9.,1.6,smoothstep(.35,1.,x)),lod=mix(2.6,.4,smoothstep(.35,1.,x));
+ vec3 g=vec3(soft(c+push*.93,blur,lod).r,soft(c+push,blur,lod).g,soft(c+push*1.07,blur,lod).b);       // colours part slightly at the rim
+ float y=dot(g,vec3(.2126,.7152,.0722));g=mix(vec3(y),g,1.35);g=mix(g*.92,vec3(.035,.037,.045),dark*(1.-.45*smoothstep(.55,1.,x)));
+ vec2 L=normalize(vec2(-.55,-.83));float s=dot(n,L),rim=smoothstep(-1.6,-.2,d)*(1.-smoothstep(-.1,.6,d));
+ g+=rim*(.12+.75*pow(max(s,0.),2.2)+.42*pow(max(-s,0.),3.));g+=pow(x,5.)*(.10*max(s,0.)+.05*max(-s,0.));g+=.035*smoothstep(h.y,-h.y,q.y);
+ o=vec4(g,1.)*a*on;}`;
+const cv = document.createElement('canvas'); cv.id = 'glass'; cv.setAttribute('aria-hidden', 'true'); document.body.prepend(cv);
+let gl, u = {}, frame = null, stream, off = [0, 0], disp = [1, 1], fresh = false, last = '', idleT, starting = null, want = false, ok = false, shown = 0, onReady = () => {};
+function setup() {
+  gl = cv.getContext('webgl2', { premultipliedAlpha: true, alpha: true, antialias: false, powerPreference: 'low-power' }); if (!gl) return false;
+  const mk = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+  const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, VS)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p); gl.useProgram(p); for (const n of ['box', 'res', 'off', 'disp', 'rad', 'dpr', 'on', 'dark']) u[n] = gl.getUniformLocation(p, n);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.bindAttribLocation(p, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(p, 'p'), 2, gl.FLOAT, false, 0, 0);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return true;
+}
+cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); gl = null; ok = false; shown = 0; });
+/** Gives the shader a picture by hand: used by the tests and the showcase video. */
+export function still(img, o, s) { if (!gl && !setup()) return; off = o; disp = s; gl.bindTexture(gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D)); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); ok = true; shown = 1; fresh = true; last = ''; }
+/** Takes each new picture as it comes. When nothing on the screen changes, none come, and nothing is redrawn. */
+async function read(r, st) { for (;;) { const { value, done } = await r.read().catch(() => ({ done: true })); if (done || stream !== st) { value?.close(); return; } frame?.close(); frame = value; fresh = true; ok = true; onReady(); } }
+export async function start(ask) {
+  want = true; clearTimeout(idleT); idleT = null; if (stream || starting) return starting; starting = (async () => {
+    try {
+      const s = await ask(); if (!s) return; ({ off, disp } = s); const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: s.id, maxFrameRate: 40, maxWidth: 3840, maxHeight: 2400 } } });
+      if (!want) { st.getTracks().forEach((t) => t.stop()); return; } stream = st; const track = st.getVideoTracks()[0]; track.onended = stop; read(new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader(), st);
+    } catch (e) { console.info('glass', e.name); } finally { starting = null; }
+  })(); return starting;
+}
+export function stop() { want = false; clearTimeout(idleT); idleT = null; stream?.getTracks().forEach((t) => t.stop()); stream = null; frame?.close(); frame = null; ok = false; shown = 0; last = ''; if (gl) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } }
+/** Keeps the picture ready for a few seconds, so opening again is instant. */
+export const pause = () => { if (stream || starting) idleT ??= setTimeout(stop, 12000); };   // a countdown already running is never restarted
+export const listen = (f) => { onReady = f; };
+export const ready = () => ok;
+export const amount = () => shown;
+export function draw(x, y, w, h, r) {
+  if (!ok || (!gl && !setup())) return 0; if (shown < 1) shown = Math.min(1, shown + 0.07);
+  const d = devicePixelRatio, W = Math.round(innerWidth * d), H = Math.round(innerHeight * d), key = [x, y, w, h, r, shown].map((v) => v.toFixed(2)).join(); if (!fresh && key === last) return shown; last = key;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; gl.viewport(0, 0, W, H); }
+  if (fresh && frame) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame); gl.generateMipmap(gl.TEXTURE_2D); } fresh = false;
+  gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.floor((x - 2) * d), Math.floor(H - (y + h + 2) * d), Math.ceil((w + 4) * d), Math.ceil((h + 4) * d));
+  gl.uniform4f(u.box, x, y, w, h); gl.uniform2f(u.res, W, H); gl.uniform2f(u.off, ...off); gl.uniform2f(u.disp, ...disp); gl.uniform1f(u.rad, r); gl.uniform1f(u.dpr, d); gl.uniform1f(u.on, shown); gl.uniform1f(u.dark, 0.46); gl.drawArrays(gl.TRIANGLES, 0, 3); return shown;
+}
