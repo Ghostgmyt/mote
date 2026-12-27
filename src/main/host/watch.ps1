@@ -135,7 +135,7 @@ while ($true) {
   if ($n % 8 -eq 0 -and $OwnPid -and -not (Get-Process -Id $OwnPid -ErrorAction SilentlyContinue)) { exit }
   try { $c = [V]::GetClipboardSequenceNumber(); if ($c -ne $clip) { $clip = $c; Start-Sleep -Milliseconds 60; Say @{ t = 'clip'; secret = [V]::Secret() } } } catch {}
   try { $k = [V]::Cover([uint32]$OwnPid); $g = [V]::Grip; if ($k -ne $cover -or $g -ne $grip) { $cover = $k; $grip = $g; Say @{ t = 'cover'; level = $k; grip = $g } } } catch {}
-  if ($n % 3 -eq 0) { try { Get-Song } catch {} }
+  if ($cover -ne 2 -or $n % 3 -eq 0) { try { Get-Song } catch {} }   # quickly, so a pause made elsewhere shows at once; slower while a game is on
   if ($nl -and $n % 5 -eq 0) { try { Get-Alerts } catch {} }
   if ($n % 4 -eq 0) {
     try {

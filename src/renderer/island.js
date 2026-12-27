@@ -1,11 +1,14 @@
 // The black shape at the top of the screen: what it shows when it is small, and how it moves between sizes.
 import * as glass from './glass.js';
+import { fit } from './fit.js';
 import { Spring, onFrame, wake, still } from './spring.js';
 const $ = (id) => document.getElementById(id), body = document.body;
 export const TOP_W = 880, SIDE_W = 440, OPEN_W = 790, NOTCH_W = 800, ZONES_W = 560, SIDE_OPEN = 384;
 const sp = (x, speed, damp = 1, eps = 0.03) => new Spring(x, { speed, bounce: 1 - damp, eps });
 const w = sp(170, 0.4), h = sp(0, 0.4), r = sp(10, 0.4), f = sp(0, 0.3), cy = sp(400, 0.42);
-export const live = { song: null, cover: 0, bar: 0, notch: { w: 0, h: 0 }, timer: null, job: null, recording: null, mac: false, glass: false, stay: 'auto', verse: null, at: 'top', y: 0.5, H: 800, near: false };
+export const live = { song: null, cover: 0, bar: 0, notch: { w: 0, h: 0 }, timer: null, job: null, recording: null, mac: false, glass: false, stay: 'auto', verse: null, at: 'top', y: 0.5, H: 800, near: false, screen: [1536, 864], size: 'fit' };
+/** The small island's own measures on this screen. */
+let mine = fit(1536, 864); export const refit = () => { mine = fit(...live.screen, { bar: live.mac ? live.bar : 0, size: live.size }); body.style.setProperty('--ch', `${live.notch.h || mine.h}px`); return mine; };
 export const side = () => live.at !== 'top';
 let mode = 'tucked', peekW = 372, peekH = 60, tall = 200, peekT, onMode = () => {}, compactW = 200, icons = {};
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
@@ -31,13 +34,13 @@ export const isSmall = () => ['tucked', 'lip', 'compact', 'peek'].includes(mode)
 export const now = () => mode;
 function size() {
   if (side()) switch (mode) { case 'open': return [SIDE_OPEN, tall, 28, 12]; case 'zones': return [180, 330, 28, 12]; case 'peek': return [Math.min(SIDE_OPEN, peekW), peekH, 24, 10]; case 'compact': return busyNow() ? [42, 84, 15, 9] : [36, 64, 14, 9]; case 'lip': return [5, 76, 4, 0]; default: return [0, 76, 4, 0]; }
-  const n = live.notch, rest = Math.max(live.bar, 0) || 32;
+  const n = live.notch;
   switch (mode) {
     case 'open': return [n.h ? NOTCH_W : OPEN_W, tall, 30, 12];
     case 'zones': return [n.h ? n.w + 430 : ZONES_W, 100 + n.h, 30, 12];
     case 'peek': return [Math.max(peekW, n.w + 60), peekH + n.h, 24, 10];
-    case 'compact': { const wide = live.verse && live.song?.playing ? verseW : busyNow() ? compactW : live.mac ? 170 : 120; return [n.w ? n.w + (busyNow() ? (live.verse ? 2 * Math.min(210, verseW / 2) : 84) : 0) : wide, n.h || rest, n.h ? 10 : Math.min(13, rest / 2.3), live.mac ? 6 : 8]; }
-    case 'lip': return [104, 5, 4, 0];
+    case 'compact': { const wide = live.verse && live.song?.playing ? Math.max(mine.w, verseW) : busyNow() ? compactW : mine.w; return [n.w ? n.w + (busyNow() ? (live.verse ? 2 * Math.min(210, verseW / 2) : 84) : 0) : wide, n.h || mine.h, n.h ? n.h * 0.36 : mine.r, n.h ? 6 : mine.f]; }
+    case 'lip': return [mine.lip, 5, 4, 0];
     default: return [120, 0, 4, 0];
   }
 }
@@ -62,6 +65,8 @@ export function go(next) {
   if (next !== 'peek') clearTimeout(peekT); move(before); beat(); if (before !== next) onMode(next, before);
 }
 let behind = () => null; export const useBehind = (f) => { behind = f; }; glass.listen(() => wake());
+/** The glass look was turned off: stop looking at the screen and take the glass away. */
+export const noGlass = () => glass.stop();
 /** The pointer is coming: have the picture ready before it arrives. */
 export const expect = () => { if (live.glass && live.cover !== 2 && isSmall()) { glass.start(behind); glass.pause(); } };
 export const rest = () => { if (mode !== 'peek') go(restMode()); };
@@ -71,7 +76,7 @@ export const setTall = (t) => { tall = t; if (mode === 'open') { move('open'); }
 
 let faces = '';
 function drawCompact() {
-  const [a, b] = $('compact').querySelectorAll('.slot'), s = live.song, key = [s?.song, s?.playing, !!s?.art, s?.tint, !!live.timer, !!live.job, !!live.recording, live.at].join(); compactW = live.timer || live.recording ? 196 : 172;
+  const [a, b] = $('compact').querySelectorAll('.slot'), s = live.song, key = [s?.song, s?.playing, !!s?.art, s?.tint, !!live.timer, !!live.job, !!live.recording, live.at].join(); compactW = live.timer || live.recording ? Math.max(mine.w, Math.round(mine.h * 6.6)) : mine.w;   // it keeps its shape when a song starts, and only a clock needs a little more
   if (key !== faces) {
     faces = key; a.replaceChildren(); b.replaceChildren();
     if (live.recording) { a.append(el('i', 'rec')); b.append(el('span', 'n')); }
@@ -117,11 +122,11 @@ const GAP = 8, floats = () => live.glass && !live.notch.h;
 export const box = () => { if (side()) { const [W, H, , F] = size(), g = floats() && W > 10 ? GAP : 0, c = middle(H), ww = W && Math.max(W, 12) + g; return { x: live.at === 'right' ? SIDE_W - ww : 0, y: c - H / 2 - F, w: ww, h: H + 2 * F }; } const [W, H, , F] = size(); return { x: TOP_W / 2 - W / 2 - F, y: 0, w: W + 2 * F, h: H }; };
 export function draw() {
   if (side()) return drawSide();
-  const W = Math.max(0, w.x), H = Math.max(0, h.x), x = TOP_W / 2 - W / 2, R = Math.max(0, Math.min(r.x, H / 2, W / 2)), F = Math.max(0, Math.min(f.x, H / 2)), seen = H > 0.4 ? 'visible' : 'hidden';
+  if (!floats() && glass.visible()) glass.wipe(); const W = Math.max(0, w.x), H = Math.max(0, h.x), x = TOP_W / 2 - W / 2, R = Math.max(0, Math.min(r.x, H / 2, W / 2)), F = Math.max(0, Math.min(f.x, H / 2)), seen = H > 0.4 ? 'visible' : 'hidden';
   panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (seen === 'hidden') return;
   if (floats()) {
     // It hangs from the top edge like the black one. The glass itself is drawn taller, so its upper rim is off the screen and no line shows there.
-    const k = ['open', 'zones', 'peek'].includes(mode) || glass.amount() ? glass.draw(x, -48, W, H + 48, R) : 0; if (k && k < 1) wake();
+    const big = ['open', 'zones', 'peek'].includes(mode), k = big || glass.amount() ? glass.draw(x, -48, W, H + 48, R, big) : (glass.visible() && glass.wipe(), 0); if (k && k < 1) wake();
     fl.style.visibility = fr.style.visibility = 'hidden'; panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`; panel.style.background = `rgb(0 0 0/${(glass.ready() ? 1 - k : 1).toFixed(3)})`; return;
   }
   panel.style.background = '';
@@ -133,7 +138,7 @@ function drawSide() {
   const W = Math.max(0, w.x), H = Math.max(0, h.x), right = live.at === 'right', gone = W < 0.4, seen = gone ? 'hidden' : 'visible'; panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (gone) return;
   const gl = floats(), g = gl ? Math.min(GAP, Math.max(0, W - 8) * 0.4) : 0, x = right ? SIDE_W - W - g : g, y = cy.x - H / 2, R = Math.max(0, Math.min(r.x, H / 2, gl ? W / 2 : W)), F = Math.max(0, Math.min(f.x, W / 2)), q = `${R.toFixed(2)}px`;
   panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px)`; panel.style.borderRadius = gl ? q : right ? `${q} 0 0 ${q}` : `0 ${q} ${q} 0`;
-  if (gl) { fl.style.visibility = fr.style.visibility = 'hidden'; const k = ['open', 'zones', 'peek'].includes(mode) || glass.amount() ? glass.draw(x, y, W, H, R) : 0; if (k && k < 1) wake(); if (mode !== 'lip') panel.style.background = `rgb(0 0 0/${(glass.ready() ? 1 - k : 1).toFixed(3)})`; else panel.style.background = ''; }
+  if (!gl && glass.visible()) glass.wipe(); if (gl) { fl.style.visibility = fr.style.visibility = 'hidden'; const big = ['open', 'zones', 'peek'].includes(mode), k = big || glass.amount() ? glass.draw(x, y, W, H, R, big) : (glass.visible() && glass.wipe(), 0); if (k && k < 1) wake(); if (mode !== 'lip') panel.style.background = `rgb(0 0 0/${(glass.ready() ? 1 - k : 1).toFixed(3)})`; else panel.style.background = ''; }
   else { panel.style.background = ''; const e = right ? SIDE_W - 12 : 0, s = (F / 12).toFixed(3); fl.style.transform = `translate(${e}px,${(y - 12 + 0.3).toFixed(2)}px) scale(${s})`; fr.style.transform = `translate(${e}px,${(y + H - 0.3).toFixed(2)}px) scale(${s})`; }
   if (lr.classList.contains('go')) { lr.style.width = panel.style.width; lr.style.height = panel.style.height; lr.style.transform = panel.style.transform; lr.style.borderRadius = panel.style.borderRadius; }
 }

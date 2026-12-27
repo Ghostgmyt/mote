@@ -1,7 +1,7 @@
 import { Spring, onFrame, wake, still } from './spring.js';
 import * as isle from './island.js';
 import { sendCard, printCard, attachCards } from './cards.js';
-import { PANES, calNews, attach, leave, onLeave, setTimers, posNow, ago } from './panes.js';
+import { PANES, calNews, onTap, follow, attach, leave, onLeave, setTimers, posNow, ago } from './panes.js';
 import * as home1 from './home.js';
 import { mailPane, forget as forgetMail } from './mail.js';
 const api = window.mote, $ = (id) => document.getElementById(id);
@@ -135,7 +135,7 @@ async function go(dir = 0) {
   if (!dir && old.size && !still.matches) for (const e of box.querySelectorAll('.row')) { const was = old.get(e.dataset.id), now = e.getBoundingClientRect().top; if (was == null) anim(e, { opacity: 0, transform: 'translateY(6px)' }, 200); else if (Math.abs(was - now) > 1) anim(e, { opacity: 1, transform: `translateY(${was - now}px)` }); }
 }
 /** Home. Typing there goes straight to Ask, so nobody has to find the box first. */
-function paintHome() { if (tab === 'home') home1.draw($('home'), { song: isle.live.song, soon, timers }, { go: (t, a) => { pin(); go2(t, a); }, timer: () => { pin(); go2('ask'); choose({ id: 'timer', tool: true, title: 'Set a timer', ask: 'How long, like 10 min tea' }); } }); else home1.rest(); if (!open) home1.rest(); isle.beat(); }
+function paintHome() { if (tab === 'home') home1.draw($('home'), { song: isle.live.song, soon, timers }, { lit: () => { if (tab === 'home') mood(); }, go: (t, a) => { pin(); go2(t, a); }, timer: () => { pin(); go2('ask'); choose({ id: 'timer', tool: true, title: 'Set a timer', ask: 'How long, like 10 min tea' }); } }); else home1.rest(); if (!open) home1.rest(); isle.beat(); }
 /** The date and time, beside the battery. */
 let wallT; function wall() { clearTimeout(wallT); if (!open) return; const d = new Date(), w = $('when'); w.replaceChildren(document.createTextNode(d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '')), el('b', '', d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))); wallT = setTimeout(wall, 60050 - (Date.now() % 60000)); }
 const CLIP = { link: 'link', text: 'type', picture: 'image' };
@@ -306,8 +306,8 @@ function grab(e) {
 let lastPlace = '', used = false;
 let live = false;   // nothing is drawn before the icons and settings have arrived
 const place = (p) => {
-  const same = JSON.stringify([p.home, p.side, p.height, p.bar, prefs.look]); if (same === lastPlace && (p.home === 'top' || p.y === isle.live.y)) return; lastPlace = same;   // games and the taskbar announce screen changes that change nothing here
-  if (open) hide(); home = p.home; H = p.height; const L = isle.live; L.at = home === 'top' ? 'top' : p.side; L.H = H; if (p.y != null) L.y = p.y; L.bar = p.bar ?? 0; W = top_() ? isle.OPEN_W : isle.SIDE_OPEN; document.body.className = `${top_() ? 'top' : `side ${p.side}`}${prefs.look === 'glass' ? ' glass' : ''}`; document.documentElement.style.setProperty('--w', `${W}px`); lastHits = '';
+  const same = JSON.stringify([p.home, p.side, p.height, p.bar, p.screen, prefs.look]); if (same === lastPlace && (p.home === 'top' || p.y === isle.live.y)) return; lastPlace = same;   // games and the taskbar announce screen changes that change nothing here
+  if (open) hide(); home = p.home; H = p.height; const L = isle.live; L.at = home === 'top' ? 'top' : p.side; L.H = H; if (p.y != null) L.y = p.y; L.bar = p.bar ?? 0; if (p.screen) L.screen = p.screen; L.size = prefs.size ?? 'fit'; isle.refit(); W = top_() ? isle.OPEN_W : isle.SIDE_OPEN; document.body.className = `${top_() ? 'top' : `side ${p.side}`}${prefs.look === 'glass' ? ' glass' : ''}`; document.documentElement.style.setProperty('--w', `${W}px`); lastHits = '';
   isle.jump(); isle.go('compact'); isle.rest(); drawTabs(); isle.refresh();
 };
 api.on('place', (p) => { if (live) place(p); });
@@ -355,26 +355,33 @@ api.on('timers', (t) => { timers = t; setTimers(t); clock(); if (tab === 'today'
 api.on('timer-done', (t) => { isle.glow('#ff9f0a'); if (open) hide(); isle.peek([sym('timer'), words(t.label || 'Time is up', t.label ? 'Time is up' : 'Your timer has finished')], { ms: 12000, urgent: true, click: () => isle.endPeek() }); });
 
 const pic = (src) => Object.assign(el('img', 'pic'), { src, alt: '' });
-api.on('media', (s) => {
+// What was pressed a moment ago counts until the computer has said so too. If it never does, the button goes back to the truth.
+let truth = null, guess = 0, guessT;
+onTap((what) => {
+  const s = isle.live.song; if (what === 'toggle' && s) { guess = Date.now(); clearTimeout(guessT); song({ ...s, pos: posNow(s), at: Date.now(), playing: !s.playing, fresh: false }); guessT = setTimeout(() => { if (guess && truth) { guess = 0; song({ ...truth, fresh: false }); } }, 2600); }
+  api.call('media', { do: what }).then((ok) => { if (ok === false && guess && truth) { guess = 0; clearTimeout(guessT); song({ ...truth, fresh: false }); } });
+});
+api.on('media', (s) => { const mineS = isle.live.song; truth = s; if (guess) { if (s && mineS && s.song === mineS.song && s.playing !== mineS.playing && Date.now() - guess < 1400) return; guess = 0; clearTimeout(guessT); } song(s); });
+function song(s) {
   queueMicrotask(() => { mood(); verseRun(); });
-  const was = isle.live.song; isle.live.song = s; panel.style.setProperty('--tint', s?.tint ?? '#e8e8ed'); shine(s); for (const u of [s?.art]) if (u && u !== ready.at(-1)) { const im = new Image(); im.src = u; im.decode().catch(() => {}); ready.push(im); if (ready.length > 2) ready.shift(); } isle.refresh(); if (open && tab === 'playing' && (!s || !was || s.song !== was.song || s.playing !== was.playing || s.art !== was.art || Math.abs(posNow(s) - posNow(was)) > 3)) redraw();
+  const was = isle.live.song; isle.live.song = s; panel.style.setProperty('--tint', s?.tint ?? '#e8e8ed'); shine(s); for (const u of [s?.art]) if (u && u !== ready.at(-1)) { const im = new Image(); im.src = u; im.decode().catch(() => {}); ready.push(im); if (ready.length > 2) ready.shift(); } isle.refresh(); if (open && tab === 'playing' && (!s || !was || s.song !== was.song || s.playing !== was.playing || s.art !== was.art || Math.abs(posNow(s) - posNow(was)) > 3)) { if (!s || !follow(s)) redraw(); }
   if (s?.playing && s.fresh && !open) { clearTimeout(songT); songT = setTimeout(() => { const n = isle.live.song; if (!n?.playing || open) return; const w = isle.wave(5); w.style.setProperty('--tint', n.tint); isle.peek([n.art ? pic(n.art) : sym('music'), words(n.title, n.artist || n.app), w], { ms: 3600, mood: 'song', click: () => show(true, { on: 'playing' }) }); }, 900); }
   if (open && tab === 'home') paintHome();
-}); const shine = (s) => { const [a, b] = s?.glow ?? ['#0000', '#0000'], st = document.documentElement.style; st.setProperty('--c1', a); st.setProperty('--c2', b); };
+} const shine = (s) => { const [a, b] = s?.glow ?? ['#0000', '#0000'], st = document.documentElement.style; st.setProperty('--c1', a); st.setProperty('--c2', b); };
 // A whisper of grain, so dark colours fade smoothly instead of in visible steps on laptop screens.
 { const c = document.createElement('canvas'), n = 96; c.width = c.height = n; const x = c.getContext('2d'), d = x.createImageData(n, n); for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 5; } x.putImageData(d, 0, 0); document.documentElement.style.setProperty('--grain', `url(${c.toDataURL()})`); }
 const ready = [];   // pictures decoded before they are needed, so opening never waits for them
 let songT, soon = null;
 api.on('cover', (c) => { isle.live.cover = c; if (c === 2 && isle.now() !== 'open') isle.endPeek(); isle.refresh(); });
 api.on('grip', (g) => { isle.live.grip = g; lastHits = ''; wake(); });
-api.on('notch', (n) => { isle.live.notch = n; isle.refresh(); });
+api.on('notch', (n) => { isle.live.notch = n; isle.refit(); isle.refresh(); });
 api.on('alert', (a) => { if (!open) isle.peek([sym('bell'), words(a.title, a.text || a.app), ...(a.eta ? [el('span', 'eta', a.eta)] : [])], { ms: 5200, width: 400 }); });
 api.on('soon', (e) => { soon = e; if (open) return redraw(); const b = e.join ? [btn('Join', (x) => { x.stopPropagation(); api.call('join', e.join); isle.endPeek(); })] : []; b[0]?.classList.add('go'); isle.peek([sym('calendar'), words(e.title, `In ${e.mins} min`), ...b], { ms: 9000, width: 400, click: () => show(true, { on: 'today' }) }); });
 api.on('day', (l) => { soon = l.find((e) => !e.allDay) ?? null; if (open && tab === 'home') paintHome(); });
 api.on('got', async (g) => { if (open) return redraw(); const [n] = await api.call('describe', g.files.slice(0, 1)); isle.glow('#fff'); isle.peek([n?.thumb ? pic(n.thumb) : sym('inbox'), words(g.files.length > 1 ? `${g.files.length} files arrived` : n?.name ?? 'A file arrived', `From ${g.from}, on your shelf`)], { ms: 6000, urgent: true, click: () => show(true, { on: 'shelf' }) }); });
 api.on('sent', (n) => { if (!open) tell(`${n} sent`, 3000); }); api.on('trouble', (t) => tell(t, 6000, 'x')); api.on('said', (r) => tell(r.error ?? r.note, 3000, r.error ? 'x' : 'undo-2'));
 api.on('shelf', () => { if (tab === 'shelf') redraw(); if (open && tab === 'home') home1.fresh(); }); api.on('undo', () => { if (tab === 'undo') redraw(); }); api.on('clips', () => { if (open && tab === 'clips' && !q.value) clipList(); });
-function wear(s) { isle.live.stay = s.stay; const g = s.look === 'glass'; if (g !== isle.live.glass) { isle.live.glass = g; if (g && open) isle.go('open'); } document.body.classList.toggle('glass', g); if (!s.verse || !s.lyrics) isle.sing(null); }
+function wear(s) { isle.live.stay = s.stay; if (isle.live.size !== s.size) { isle.live.size = s.size; isle.refit(); if (isle.isSmall()) isle.refresh(); } const g = s.look === 'glass'; if (g !== isle.live.glass) { isle.live.glass = g; if (g && open) isle.go('open'); else if (!g) isle.noGlass(); wake(); } document.body.classList.toggle('glass', g); if (!s.verse || !s.lyrics) isle.sing(null); }
 // The line being sung, for the small island.
 let verse = { song: null, lines: null }, verseT; const verseTick = async () => {
   const s = isle.live.song, want = prefs.verse && prefs.lyrics && s?.playing && top_(); if (!want) { if (isle.live.verse != null) { isle.sing(null); isle.refresh(); } return; }
@@ -393,7 +400,13 @@ async function claudePane(p) {
   const l = runs = await api.call('claude-list'), g = el('div'); for (const s of l) { if (s.state === 'asking') g.append(askCard(s)); else { const r = el('div', `card runc${s.state === 'done' ? ' green' : ''}`), h = el('div', 'who'), t = el('p', '', s.state === 'done' ? s.last || 'Finished' : s.step); t.dir = 'auto'; h.append(el('i', `dot${s.state === 'done' ? '' : ' live'}`), el('b', 'cut', s.name), el('small', '', s.state === 'done' ? `Finished ${ago(s.at)}` : 'Working')); r.append(h, t); g.append(r); } }
   if (!l.length) { const b = el('div', 'blank'); b.append(el('b', '', 'Claude Code is quiet'), document.createTextNode('Start something in Claude Code and its progress shows up here.')); g.append(b); } g.className = 'runs'; p.replaceChildren(g);
 }
-const mood = () => { const st = asks.length ? 'ask' : tab === 'playing' && isle.live.song ? 'song' : ''; document.body.dataset.mood = st; };
+const mood = () => { const st = asks.length ? 'ask' : tab === 'playing' && isle.live.song ? 'song' : ''; document.body.dataset.mood = st; light(st); };
+// A soft light at the foot of the island. It is strong only behind a song, where it comes from the cover. Elsewhere it is barely there, and lists and settings stay plain.
+const LIGHT = { today: ['oklch(.55 .15 255)', 'oklch(.5 .15 290)', 0.34], send: ['oklch(.58 .12 215)', 'oklch(.52 .15 265)', 0.34], mail: ['oklch(.55 .15 255)', 'oklch(.55 .12 215)', 0.28], ask: ['oklch(.52 .16 285)', 'oklch(.56 .14 245)', 0.3], shelf: ['oklch(.55 .1 235)', 'oklch(.5 .13 285)', 0.26] }, SKY = { clear: ['oklch(.66 .13 35)', 'oklch(.55 .14 255)'], night: ['oklch(.45 .15 285)', 'oklch(.42 .12 255)'], rain: ['oklch(.52 .12 245)', 'oklch(.48 .1 220)'], storm: ['oklch(.46 .15 295)', 'oklch(.45 .1 250)'], cloud: ['oklch(.55 .07 250)', 'oklch(.52 .08 270)'] }; let lit = '';
+function light(st) {
+  const s = isle.live.song, k = home1.weather(), sky = SKY[!k ? 'cloud' : !k.day && ['clear', 'partly'].includes(k.kind) ? 'night' : ['clear', 'partly'].includes(k.kind) ? 'clear' : k.kind === 'storm' ? 'storm' : k.kind === 'rain' ? 'rain' : 'cloud'], l = st === 'song' ? ['var(--c1)', 'var(--c2)', 0.9] : tab === 'home' ? [s?.glow?.[0] ?? sky[0], sky[1], s?.glow ? 0.42 : 0.34] : LIGHT[tab] ?? null, key = JSON.stringify(l), w = $('wash'); if (key === lit) return; const first = !lit || lit === 'null'; lit = key; clearTimeout(w.t);
+  const on = () => { w.style.setProperty('--w1', l[0]); w.style.setProperty('--w2', l[1]); w.style.setProperty('--wo', l[2]); }; if (!l) return w.style.setProperty('--wo', 0); if (first || !open) return on(); w.style.setProperty('--wo', 0); w.t = setTimeout(on, 200);
+}
 api.on('claude', ({ list: l, event: e }) => {
   runs = l; asks = l.filter((s) => s.state === 'asking'); mood(); if (open && tab === 'claude') redraw(); if (!e) return;
   if (e.kind === 'ask') { isle.glow('#ff9f0a'); if (open) { if (tab !== 'claude' && !job && !q.value) go2('claude'); } else { isle.endPeek(); show(true, { on: 'claude', focus: false }); } }
@@ -407,7 +420,7 @@ $('gear').replaceChildren(isle.svg('settings')); { const m = isle.svg('search');
 attach({ redraw, hide, give, tell: (t, ic) => tell(t, 2600, ic), tab: (t, a) => { pin(); go2(t, a); }, dragOut, pin, focused: () => open && !glance });
 attachCards({ stop: () => { if (job) api.send('stop', job); }, thumb: () => $('pane').querySelector('.pics img') ?? held.querySelector('.pics img'), run: quiet, finish: (r) => { drill = null; r.stopped ? go(-1) : finish(r, 'Send'); }, start, hide, tab: (t, a) => { pin(); go2(t, a); }, sent: () => { isle.glow('#30d158'); setTimeout(() => { if (tab === 'send') { hide(); reset(); } }, 1500); }, clear: () => { reset(false); go2('send'); }, pick: async () => { const f = await api.call('pick'); if (f) { await give({ files: f }); go2('send'); } } });
 isle.listenMode((m) => { if (m === 'open' || m === 'zones') isle.setOver(true); });
-place({ home: hi.home, side: hi.side, y: hi.y, height: innerHeight, bar: hi.bar }); wear(prefs); verseRun(); if (hi.song) { isle.live.song = hi.song; shine(hi.song); } go2('home'); reset(false); home1.fresh(); clock(); isle.refresh();
+place({ home: hi.home, side: hi.side, y: hi.y, height: innerHeight, bar: hi.bar, screen: hi.screen }); wear(prefs); verseRun(); if (hi.song) { isle.live.song = hi.song; shine(hi.song); } go2('home'); reset(false); home1.fresh(); clock(); isle.refresh();
 window.ui = { show, hide, give, go, go2, feed, choose, q, isle, aimZone, pin, hover, state: () => ({ open, glance, tab, screenState, rows, input, mode: isle.now(), asks }) };
 /** Every kind of thing Mote can show is drawn once, too faint to see. The graphics chip has to get ready for each the first time, and that used to be a small hitch at the worst moment, like pressing Translate. */
 let unfake = null;   // puts the real song back at once, if Mote is opened in the middle of this
@@ -418,7 +431,7 @@ async function rehearse() {
   const pic1 = document.createElement('canvas'), x1 = pic1.getContext('2d'), was = isle.live.song; pic1.width = pic1.height = 240; for (const [i, c] of ['#2a4a7a', '#ff7a8c', '#ffb199'].entries()) { x1.fillStyle = c; x1.fillRect(0, i * 80, 240, 80); }
   const fake = { song: '-', title: 'A song', artist: 'Somebody', app: '', playing: true, pos: 40, dur: 200, at: Date.now(), next: true, prev: true, seek: true, tint: 'rgb(255,122,140)', glow: ['oklch(.62 .21 14)', 'oklch(.5 .2 300)'], art: pic1.toDataURL() };
   if (!used) { const H = $('home'); p.replaceChildren(); H.hidden = false; home1.draw(H, { song: fake, soon: { id: '-', title: 'A meeting', start: Date.now() + 6e5, end: Date.now() + 9e5 }, timers: [] }, {}); await two(); if (!used) home1.draw(H, { song: fake, soon: null, timers: [{ id: 0, end: Date.now() + 6e5, total: 9e5, label: 'Tea' }] }, {}); anim(H, { opacity: 0, transform: 'translateX(14px)' }, 130); await two(); await two(); if (used) paintHome(); else { H.hidden = true; home1.draw(H, { song: isle.live.song, soon, timers }, {}); home1.rest(); } }
-  if (!used) { unfake = () => { unfake = null; if (isle.live.song === fake) isle.live.song = was; shine(isle.live.song); mood(); }; isle.live.song = fake; shine(fake); document.body.dataset.mood = 'song'; const d = el('div'); await PANES.playing(d); if (!used) { await show1(...d.childNodes); await two(); await two(); } if (!used) leave(); unfake?.(); }
+  if (!used) { unfake = () => { unfake = null; if (isle.live.song === fake) isle.live.song = was; shine(isle.live.song); mood(); }; isle.live.song = fake; shine(fake); document.body.dataset.mood = 'song'; light('song'); const d = el('div'); await PANES.playing(d); if (!used) { await show1(...d.childNodes); await two(); await two(); } if (!used) leave(); unfake?.(); }
   for (const n of ['settings', 'shelf', 'today']) { if (used) return; const d = el('div'); await PANES[n](d); await show1(...d.childNodes); }
 }
 // Play the opening twice, too faint to see, so the graphics chip is ready and the first real opening is as smooth as the rest.

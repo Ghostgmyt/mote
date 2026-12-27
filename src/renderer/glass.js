@@ -28,7 +28,7 @@ function setup() {
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.bindAttribLocation(p, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(p, 'p'), 2, gl.FLOAT, false, 0, 0);
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return true;
 }
-cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); gl = null; ok = false; shown = 0; });
+cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); gl = null; ok = false; shown = 0; see(false); });
 /** Gives the shader a picture by hand: used by the tests and the showcase video. */
 export function still(img, o, s) { if (!gl && !setup()) return; off = o; disp = s; gl.bindTexture(gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D)); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); ok = true; shown = 1; fresh = true; last = ''; }
 /** Takes each new picture as it comes. When nothing on the screen changes, none come, and nothing is redrawn. */
@@ -42,14 +42,19 @@ export async function start(ask) {
     } catch (e) { tired = Date.now() + 8000; console.info('glass', e.name); } finally { starting = null; }
   })(); return starting;
 }
-export function stop() { want = false; clearTimeout(idleT); idleT = null; stream?.getTracks().forEach((t) => t.stop()); stream = null; frame?.close(); frame = null; ok = false; shown = 0; last = ''; if (gl) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } }
+export function stop() { want = false; clearTimeout(idleT); idleT = null; stream?.getTracks().forEach((t) => t.stop()); stream = null; frame?.close(); frame = null; ok = false; shown = 0; last = ''; wipe(); }
+let seen = false; const see = (v) => { if (v !== seen) { seen = v; cv.style.visibility = v ? 'visible' : 'hidden'; } }; cv.style.visibility = 'hidden';
+/** Takes the glass off the screen, all of it, at once. Whatever was painted last must never stay behind. */
+export function wipe() { see(false); last = ''; if (gl) { gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } }
 /** Keeps the picture ready for a few seconds, so opening again is instant. */
 export const pause = () => { if (stream || starting) idleT ??= setTimeout(stop, 12000); };   // a countdown already running is never restarted
 export const listen = (f) => { onReady = f; };
 export const ready = () => ok;
-export const amount = () => shown;
-export function draw(x, y, w, h, r) {
-  if (!ok || (!gl && !setup())) return 0; if (shown < 1) shown = Math.min(1, shown + 0.07);
+export const amount = () => shown; export const visible = () => seen;
+export function draw(x, y, w, h, r, stay = true) {
+  if (!ok || (!gl && !setup())) { if (seen) wipe(); return 0; } 
+  shown = stay ? Math.min(1, shown + 0.07) : Math.max(0, shown - 0.075); if (!shown) { wipe(); return 0; } see(true);   // small, the island is solid black like a real notch, so the glass fades as it closes
+ 
   const d = devicePixelRatio, W = Math.round(innerWidth * d), H = Math.round(innerHeight * d), key = [x, y, w, h, r, shown].map((v) => v.toFixed(2)).join(); if (!fresh && key === last) return shown; last = key;
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; gl.viewport(0, 0, W, H); }
   if (fresh && frame) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame); gl.generateMipmap(gl.TEXTURE_2D); } fresh = false;

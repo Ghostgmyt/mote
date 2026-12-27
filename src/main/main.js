@@ -14,6 +14,7 @@ import * as paper from './print.js';
 import * as agents from './agents.js';
 import * as mail from './mail.js';
 import { updater } from './update.js';
+import { fit } from '../renderer/fit.js';
 import { instant, currency, isCurrency, parseTimer } from './instant.js';
 
 const TEST = !app.isPackaged && process.env.MOTE_TEST;
@@ -39,16 +40,16 @@ const say = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(
 const home = () => screen.getAllDisplays().find((d) => d.id === prefs.display) ?? screen.getPrimaryDisplay();
 function place(d = home()) {
   const a = d.workArea, b = d.bounds, top = prefs.home === 'top', bar = isMac ? a.y - b.y : 0;
-  if (top) { const h = Math.min(660, b.height - 40); win.setBounds({ x: Math.round(b.x + (b.width - TOP) / 2), y: b.y, width: TOP, height: h }); say('place', { home: 'top', height: h, bar }); if (isMac) for (const ms of [400, 2500]) setTimeout(() => { if (prefs.home === 'top' && !win.isDestroyed() && win.getBounds().y !== b.y) win.setBounds({ ...win.getBounds(), y: b.y }); }, ms); }   // macOS can push windows down out of the menu bar
+  if (top) { const h = Math.min(660, b.height - 40); win.setBounds({ x: Math.round(b.x + (b.width - TOP) / 2), y: b.y, width: TOP, height: h }); say('place', { home: 'top', height: h, bar, screen: [b.width, b.height] }); if (isMac) for (const ms of [400, 2500]) setTimeout(() => { if (prefs.home === 'top' && !win.isDestroyed() && win.getBounds().y !== b.y) win.setBounds({ ...win.getBounds(), y: b.y }); }, ms); }   // macOS can push windows down out of the menu bar
   else { win.setBounds({ x: prefs.side === 'right' ? a.x + a.width - SIDE : a.x, y: a.y, width: SIDE, height: a.height }); say('place', { home: 'side', side: prefs.side, y: prefs.y, height: a.height, bar: 0 }); }
   front();
 }
 /** Keeps Mote above every other window. The usual level, "floating", would tuck it in just behind the taskbar, and whenever Windows sends the taskbar back Mote would go with it. */
 function front() { if (win && !win.isDestroyed()) win.setAlwaysOnTop(true, isMac && prefs.home !== 'top' ? 'floating' : 'pop-up-menu'); }
 /** On Windows, with the island always on, a strip as high as the island is kept free at the top, like the menu bar on a Mac. Windows start below it, so their tabs are never covered. */
-let strip = null; function room() {
-  const want = isWin && !TEST && prefs.home === 'top' && prefs.stay === 'always' && prefs.room === true && home().id === screen.getPrimaryDisplay().id; if (want === !!strip) return; if (!want) { strip.stdin.end(); strip = null; return; }
-  const me = strip = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, 'host/room.ps1'), '-Height', '32', '-OwnPid', String(process.pid)], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] }); me.stderr.on('data', (d) => console.error('room', String(d).slice(0, 300))); me.on('error', () => {}); me.stdin.on('error', () => {}); me.on('exit', () => { if (strip === me) strip = null; });
+const roomHeight = () => fit(home().bounds.width, home().bounds.height, { size: prefs.size }).h; let strip = null, stripH = 0; function room() {
+  const want = isWin && !TEST && prefs.home === 'top' && prefs.stay === 'always' && prefs.room === true && home().id === screen.getPrimaryDisplay().id; const hh = want ? roomHeight() : 0; if (want === !!strip && hh === stripH) return; stripH = hh; if (strip) { strip.stdin.end(); strip = null; } if (!want) return;
+  const me = strip = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, 'host/room.ps1'), '-Height', String(roomHeight()), '-OwnPid', String(process.pid)], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] }); me.stderr.on('data', (d) => console.error('room', String(d).slice(0, 300))); me.on('error', () => {}); me.stdin.on('error', () => {}); me.on('exit', () => { if (strip === me) strip = null; });
 }
 function createWindow() {
   // acceptFirstMouse: a Mac throws away the first click on any window that is not in front, and Mote never is, so without this nothing on it could be pressed.
@@ -343,7 +344,7 @@ handle('copy-files', (f) => host.copyFiles(f.filter((x) => fs.existsSync(x))).ca
 handle('paste-back', async (t) => { await clipboard.writeText(t); await setOpen(false); try { await host.pasteBack(ctx.hwnd); return true; } catch { return false; } });
 handle('undo', async () => { const u = lastUndo; lastUndo = null; if (u) for (const [a, b] of u) await fsp.rename(a, b); return true; });
 handle('drag', async (files) => { const f = files.filter((x) => fs.existsSync(x)); if (!f.length) return; let ic = await app.getFileIcon(f[0], { size: 'large' }).catch(() => null); if (!ic || ic.isEmpty()) ic = nativeImage.createFromPath(path.join(root, 'assets/icon.png')).resize({ width: 48 }); pinned = true; win.webContents.startDrag({ file: f[0], files: f, icon: ic }); pinned = false; });
-handle('hello', () => { const fresh = up?.works() ?? null; const met = prefs.met; prefs.met = true; savePrefs(); return { met, fresh, mac: isMac, accent: accent(), timers: prefs.timers, side: prefs.side, y: prefs.y, home: prefs.home, bar: isMac && prefs.home === 'top' ? home().workArea.y - home().bounds.y : 0, song: isle.state().song, cover: isle.state().cover, grip: isle.state().grip, icons: icons, settings: isle.settings() }; });
+handle('hello', () => { const fresh = up?.works() ?? null; const met = prefs.met; prefs.met = true; savePrefs(); return { met, fresh, mac: isMac, accent: accent(), timers: prefs.timers, side: prefs.side, y: prefs.y, home: prefs.home, bar: isMac && prefs.home === 'top' ? home().workArea.y - home().bounds.y : 0, screen: [home().bounds.width, home().bounds.height], song: isle.state().song, cover: isle.state().cover, grip: isle.state().grip, icons: icons, settings: isle.settings() }; });
 for (const [ch, fn] of Object.entries(isle.calls)) handle(ch, ch === 'set' ? async (a) => { const r = await fn(a); room(); return r; } : fn);
 /** The mirror. The camera is only on while it is showing, and nothing is ever saved or sent. */
 handle('camera', async () => (isMac ? systemPreferences.askForMediaAccess('camera').catch(() => false) : systemPreferences.getMediaAccessStatus('camera') !== 'denied'));
@@ -403,7 +404,7 @@ app.whenReady().then(async () => {
   powerMonitor.on('resume', () => { for (const t of [...prefs.timers]) armTimer(t); });   // clocks drift while the computer sleeps
   sweep(false);
   if (isMac) systemPreferences.subscribeNotification('AppleColorPreferencesChangedNotification', () => say('accent', accent())); else systemPreferences.on('accent-color-changed', () => say('accent', accent()));
-  for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => { screens.clear(); place(); });
+  for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => { screens.clear(); place(); room(); });
   if (TEST) (await import(`../../test/${path.basename(TEST)}.mjs`)).default({ stop: (j) => jobs.get(j)?.abort(), win, runAction, suggest, useTool, describe, nativeTheme, app, look, isle, say, prefs, place }).catch((e) => { console.error(e); app.exit(1); });
 });
 let leaving = false;

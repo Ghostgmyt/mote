@@ -13,19 +13,24 @@ let ui, timers = []; export const attach = (u) => { ui = u; }; export const setT
 let clear = () => {}, words = true; export const leave = () => { clear(); clear = () => {}; }, onLeave = (f) => { clear = f; };
 
 // ---------- Playing ----------
+/** Pause and play change on the screen the moment they are pressed. The computer confirms it a little later. */
+let tap = (what) => api.call('media', { do: what }); export const onTap = (f) => { tap = f; }; export const press = (what) => tap(what);
+let same = null;
+/** Something about the song changed, but it is still the song on the screen: only the button and the time follow, nothing is rebuilt. */
+export const follow = (n) => !!same?.(n);
 export const posNow = (s = live.song) => (s ? Math.min(s.dur || 1e9, s.pos + (s.playing ? (Date.now() - s.at) / 1000 : 0)) : 0);
 const range = (label, p, onMove, onEnd) => { const i = el('input'); i.type = 'range'; i.min = 0; i.max = 1000; i.value = p * 1000; i.setAttribute('aria-label', label); const paint = () => i.style.setProperty('--p', i.value / 10); paint(); i.oninput = () => { i.held = true; paint(); onMove?.(i.value / 1000); }; i.onchange = () => { i.held = false; onEnd?.(i.value / 1000); }; i.put = (v) => { if (!i.held) { i.value = v * 1000; paint(); } }; return i; };
 async function playing(pane) {
-  const s = live.song; if (!s) return pane.replaceChildren(blank('music', 'Nothing playing', 'Play something in Spotify, your browser or any music app.'));
+  const s = live.song && { ...live.song }; if (!s) return pane.replaceChildren(blank('music', 'Nothing playing', 'Play something in Spotify, your browser or any music app.'));
   const g = el('div', 'play'), top = el('div', 'song'), art = el('div', 'art'), cover = s.art ? el('img') : el('div', 'none'); if (s.art) { cover.src = s.art; cover.alt = ''; art.style.setProperty('--art', `url(${s.art})`); } else cover.append(svg('music')); art.append(cover);
   const t = el('div', 'txt'), h = el('h2', 'cut', s.title), by = el('p', 'cut'); h.dir = by.dir = 'auto'; by.append(el('span', '', s.artist || s.app)); if (s.album && s.album !== s.title) by.append(el('i', '', ' · '), el('span', 'dimmer', s.album)); t.append(h, by); const wv = wave(4); wv.style.setProperty('--tint', s.tint); top.append(art, t, wv);
-  const c = el('div', 'ctl'), mid = el('div', 'mid'), pp = round(s.playing ? 'pause' : 'play', s.playing ? 'Pause' : 'Play', () => api.call('media', { do: 'toggle' }), 'big'), prev = round('skip-back', 'Previous', () => api.call('media', { do: 'prev' })), next = round('skip-forward', 'Next', () => api.call('media', { do: 'next' })); prev.disabled = s.prev === false; next.disabled = s.next === false; mid.append(prev, pp, next);
+  const c = el('div', 'ctl'), mid = el('div', 'mid'), pp = round(s.playing ? 'pause' : 'play', s.playing ? 'Pause' : 'Play', () => press('toggle'), 'big'), prev = round('skip-back', 'Previous', () => press('prev')), next = round('skip-forward', 'Next', () => press('next')); prev.disabled = s.prev === false; next.disabled = s.next === false; mid.append(prev, pp, next);
   const vol = el('div', 'vol'), vr = range('Volume', 0.5, (v) => { clearTimeout(vol.t); vol.t = setTimeout(() => api.call('volume', { to: v }), 40); }), end = el('div', 'end'); vol.append(svg('volume-2'), vr); end.append(round('chat', words ? 'Hide lyrics' : 'Show lyrics', () => { words = !words; ui.redraw(); }, words ? 'lit' : '')); c.append(vol, mid, end);
   // The song and its words are shown at once. The volume and the speakers are asked for beside it, because Windows can take its time.
   api.call('volume').then((v) => { if (v) vr.put(v.level); }).catch(() => {}); api.call('outputs').then((outs) => { if (outs?.length > 1) end.append(round('speaker', 'Choose where sound plays', () => pickOut(g.closest('#pane') ?? pane, outs))); }).catch(() => {});
   const line = el('div', 'time'), a = el('span'), z = el('span'), bar = range('Position', 0, (p) => { a.textContent = clock(p * s.dur * 1000 - 500); }, (p) => { s.pos = p * s.dur; s.at = Date.now(); api.call('media', { do: 'seek', to: p * s.dur }); }); bar.disabled = !s.seek; line.append(a, bar, z);
   const run = () => { if (!s.dur || bar.held) return; const p = posNow(s); a.textContent = clock(p * 1000 - 500); z.textContent = `-${clock((s.dur - p) * 1000)}`; bar.put(p / s.dur); }; run(); const j = setInterval(run, 500);
-  g.append(top); if (s.dur > 0) g.append(line); g.append(c); let k; let gone = false; clear = () => { gone = true; clearInterval(j); clearInterval(k); }; const duo = el('div', 'duo'); duo.append(g); pane.replaceChildren(duo); if (words) lyr(duo, s).then((x) => { if (gone) clearInterval(x); else k = x; }).catch(() => {});
+  g.append(top); if (s.dur > 0) g.append(line); g.append(c); let k; same = (n) => { if (gone || n.song !== s.song || !!n.art !== !!s.art) return false; Object.assign(s, n); pp.replaceChildren(svg(s.playing ? 'pause' : 'play')); pp.dataset.tip = s.playing ? 'Pause' : 'Play'; pp.setAttribute('aria-label', pp.dataset.tip); run(); beat(); return true; }; let gone = false; clear = () => { gone = true; same = null; clearInterval(j); clearInterval(k); }; const duo = el('div', 'duo'); duo.append(g); pane.replaceChildren(duo); if (words) lyr(duo, s).then((x) => { if (gone) clearInterval(x); else k = x; }).catch(() => {});
 }
 /** The words, following the music. Click a line to go there. */
 async function lyr(pane, s) {
@@ -83,6 +88,7 @@ async function settings(pane) {
   const s = await api.call('settings'), g = el('div', 'sets');
   g.append(line('Where Mote lives', '', seg(s, 'home', [['top', 'Top'], ['side', 'Side']])));
   g.append(line('Show it', s.stay === 'always' ? 'Stays in place, except over full-screen apps.' : 'Slides away until you need it.', seg(s, 'stay', [['always', 'Always'], ['auto', 'Auto-hide']])));
+  if (s.home === 'top' && s.stay === 'always') g.append(line('Size', 'Fits itself to your screen, with the proportions of a MacBook’s.', seg(s, 'size', [['slim', 'Slim'], ['fit', 'Fit'], ['big', 'Big']])));
   if (s.home === 'top') g.append(line('Look', s.look === 'glass' ? (s.mac ? 'Needs Screen Recording permission. It does not appear in screenshots or recordings.' : 'Bends what is behind it. It does not appear in screenshots or recordings.') : '', seg(s, 'look', [['black', 'Black'], ['glass', 'Liquid glass']])));
   g.append(line('Lyrics', 'Found on LRCLIB, a free library. Only the song name, artist and length are sent.', onoff(s, 'lyrics', 'Lyrics')));
   if (s.lyrics && s.home === 'top') g.append(line('Sing along in the small island', 'Shows each line as it is sung.', onoff(s, 'verse', 'Sing along in the small island')));

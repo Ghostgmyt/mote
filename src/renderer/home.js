@@ -1,7 +1,7 @@
 // Home: one calm row of the things people look for most. The song, the day, the weather, a mirror and the shelf.
 // It is built once and then only its words and pictures change, so nothing is ever swapped out from under a finger.
 import { svg, clock, live } from './island.js';
-import { el, round, posNow } from './panes.js';
+import { el, round, posNow, press } from './panes.js';
 const api = window.mote;
 
 // ---------- Weather pictures ----------
@@ -19,12 +19,13 @@ export const picture = (k, day) => svg(`<svg viewBox="0 0 40 40" fill="none" ari
 
 // ---------- The row ----------
 const put = (e, t) => { if (e.textContent !== t) e.textContent = t; }, hm = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+let seen = null; export const weather = () => seen;
 let ui = {}, parts = null, timer = 0, now = { song: null, soon: null, timers: [] };
 function build() {
   const p = {}, tap = (cls, label, f) => { const b = el('div', cls); b.role = 'button'; b.tabIndex = 0; b.setAttribute('aria-label', label); b.onclick = f; b.onkeydown = (e) => { if (e.target === b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); f(); } }; return b; };
   // the song
   p.song = tap('h-song', 'Now playing', () => (live.song ? ui.go('playing') : p.player ? api.call('open-player') : 0)); p.cov = el('div', 'h-cov'); p.badge = el('i', 'h-badge'); p.title = el('b', 'cut'); p.by = el('span', 'cut'); p.title.dir = p.by.dir = 'auto'; p.pro = el('div', 'h-pro'); p.pro.append(el('i'));
-  const say = (what) => () => api.call('media', { do: what }), ctl = el('div', 'h-ctl'); p.prev = round('skip-back', 'Previous', say('prev')); p.pp = round('play', 'Play', say('toggle')); p.next = round('skip-forward', 'Next', say('next')); ctl.append(p.prev, p.pp, p.next); p.ctl = ctl;
+  const say = (what) => () => press(what), ctl = el('div', 'h-ctl'); p.prev = round('skip-back', 'Previous', say('prev')); p.pp = round('play', 'Play', say('toggle')); p.next = round('skip-forward', 'Next', say('next')); ctl.append(p.prev, p.pp, p.next); p.ctl = ctl;
   const st = el('div', 'txt'); st.append(p.title, p.by, p.pro, ctl); p.song.append(p.cov, st);
   // the day
   p.day = tap('h-day', 'Today', () => ui.go('today')); p.strip = el('div', 'h-strip'); p.ev = el('div', 'h-ev'); p.add = el('button', 'h-link', 'Set a timer'); p.add.prepend(svg('plus')); p.add.onclick = (e) => { e.stopPropagation(); ui.timer(); }; p.day.append(p.strip, p.ev, p.add);
@@ -47,7 +48,7 @@ function day() {
   const [a, b] = p.ev.children; put(a, t ? t.label || 'Timer' : e ? e.title : 'Nothing planned'); put(b, t ? clock(t.end - Date.now()) : e ? (m <= 0 ? 'Now' : m < 60 ? `in ${m} min` : hm(e.start)) : '');
 }
 async function sky() {
-  const p = parts, w = await api.call('weather').catch(() => null); if (!w || p !== parts) return; p.sky.hidden = !!w.off; p.sky.previousElementSibling.hidden = !!w.off; p.row.classList.toggle('nosky', !!w.off); if (w.off) return; const ok = w.temp != null, k = `${w.kind}${w.day}`; if (p.look !== k) { p.look = k; p.pic.replaceChildren(picture(w.kind ?? 'cloud', w.day ?? true)); }
+  const p = parts, w = await api.call('weather').catch(() => null); if (!w || p !== parts) return; p.sky.hidden = !!w.off; p.sky.previousElementSibling.hidden = !!w.off; p.row.classList.toggle('nosky', !!w.off); if (w.off) return; const ok = w.temp != null, k = `${w.kind}${w.day}`; if (p.look !== k) { p.look = k; seen = ok ? { kind: w.kind, day: w.day } : null; ui.lit?.(); p.pic.replaceChildren(picture(w.kind ?? 'cloud', w.day ?? true)); }
   put(p.city, w.city ?? 'Weather'); put(p.temp, ok ? `${w.temp}°` : '–'); put(p.word, ok ? w.word : w.ask ? 'Choose a city' : 'No internet'); put(p.range, ok ? `${w.high}° / ${w.low}°` : ''); p.sky.title = 'Change the city';
 }
 async function shelf() { const p = parts, l = await api.call('shelf').catch(() => []); if (p !== parts || !l) return; const k = l.map((x) => x.path).slice(0, 3).join('|') + l.length; if (p.has === k) return; p.has = k; put(p.count, l.length ? `${l.length} on shelf` : 'Shelf'); p.box.replaceChildren(...(l.length ? l.slice(0, 3).reverse().map((x) => { const c = el('u', x.photo ? 'photo' : ''); if (x.thumb) c.append(Object.assign(el('img'), { src: x.thumb, alt: '' })); return c; }) : [el('u', 'ghost'), el('u', 'ghost'), Object.assign(el('u', 'ghost'), { innerHTML: '' })])); if (!l.length) p.box.lastChild.append(svg('plus')); p.box.classList.toggle('none', !l.length); }

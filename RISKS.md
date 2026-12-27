@@ -149,3 +149,10 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 7 | Mote reads copies while a calendar is being linked | Only for ten minutes after pressing the button, and anything that is not a calendar link is ignored | Tested |
 | 8 | The wrong country | Windows gives several countries one clock, so a guess only counts if the region agrees. Otherwise it asks | Tested |
 | 9 | The strip for the island stays after Mote closes | It is given back when Mote ends, for whatever reason | Not tried on a real screen yet, off by default |
+
+## The small island, colours and pause (28 December)
+| # | What could happen | Protection | Status |
+|---|---|---|---|
+| 1 | The small island looks stubby or too thick on some screens | Its size follows the screen, with the proportions of a MacBook's notch (185 by 32) | Drawn on five screen shapes |
+| 2 | Glass stays behind after switching to black | It is wiped whenever it is not wanted. This was a real bug | Tested |
+| 3 | The pause button waits for the computer | It changes at once, and goes back to the truth if the music does not follow | Tested |
