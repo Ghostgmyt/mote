@@ -54,12 +54,14 @@ public static class V {
   static string Title(IntPtr h){ var s=new StringBuilder(300); GetWindowText(h,s,300); return s.ToString(); }
   static bool Seen(IntPtr h){ if(!IsWindowVisible(h)||IsIconic(h)) return false; int c=0; DwmGetWindowAttribute(h,14,out c,4); return c==0; }
   static bool Desk(string c){ return c=="Progman"||c=="WorkerW"||c=="Shell_TrayWnd"||c=="Shell_SecondaryTrayWnd"||c=="Windows.UI.Core.CoreWindow"||c=="XamlExplorerHostIslandWindow"; }
+  // Full screen means the window gave up its frame to cover everything, as games and films do. A normal window that somebody stretched or maximised to the size of the screen still has its title bar or its edges to pull, however big it is. Store apps keep their frame in full screen, so for those the size decides.
+  public static bool Full(int style, bool zoomed, string cls, R r, R m){ if(r.L>m.L||r.T>m.T||r.Rt<m.Rt||r.B<m.B) return false; if(cls=="ApplicationFrameWindow") return !zoomed; return (style&0xC00000)!=0xC00000 && (style&0x40000)==0; }
   // 0: the top middle of the main screen is free, 1: a window is there, 2: a full-screen app is in front.
   public static int Cover(uint own){
     P o; o.X=0;o.Y=0; var m=new MI(); m.Size=Marshal.SizeOf(typeof(MI)); GetMonitorInfo(MonitorFromPoint(o,1),ref m); int mid=(m.Mon.L+m.Mon.Rt)/2, st=0;
     SHQueryUserNotificationState(out st); if(st==3||st==4) return 2;
-    IntPtr f=GetForegroundWindow(); R r; if(f!=IntPtr.Zero && GetWindowRect(f,out r) && !Desk(Cls(f))){ uint p; GetWindowThreadProcessId(f,out p); bool cap=(GetWindowLong(f,-16)&0xC00000)==0xC00000;
-      if(p!=own && r.L<=m.Mon.L && r.T<=m.Mon.T && r.Rt>=m.Mon.Rt && r.B>=m.Mon.B && !(IsZoomed(f)&&cap)) return 2; }
+    IntPtr f=GetForegroundWindow(); R r; if(f!=IntPtr.Zero && GetWindowRect(f,out r) && !Desk(Cls(f))){ uint p; GetWindowThreadProcessId(f,out p); if(p!=own && Full(GetWindowLong(f,-16),IsZoomed(f),Cls(f),r,m.Mon)) return 2; }
+     
     int res=0; EnumWindows((h,l)=>{ if(!Seen(h)) return true; uint p; GetWindowThreadProcessId(h,out p); if(p==own) return true; if((GetWindowLong(h,-20)&0x20)!=0) return true; if(Title(h).Length==0) return true; string c=Cls(h); if(Desk(c)) return true;
       R q; GetWindowRect(h,out q); if(q.T<m.Mon.T+34 && q.B>m.Mon.T+8 && q.L<mid+110 && q.Rt>mid-110){ res=1; return false; } return true; },IntPtr.Zero); return res; }
   // Every app with a normal window: "exe|id" -> title
