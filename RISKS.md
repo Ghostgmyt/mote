@@ -103,6 +103,8 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 1 | On a Mac nothing can be pressed, because a Mac ignores clicks on windows that are not in front | Mote now asks for those clicks. This was a real bug | Not checked on a Mac |
 | 2 | A press is lost because the screen redraws while the button is down | Redraws wait until the finger is up. This was a real bug | Tested: 32 slow presses, and the old code fails the same test |
 | 14 | A big window is taken for a full-screen app, and Mote never opens over it | It goes by the frame of the window, not its size. This was a real bug, with Spotify stretched over a hidden taskbar | Tested |
+| 15 | Mote only opens for a steady hand in the exact middle | The place to reach for is 500 wide, and small movements count as resting. This was a real problem | Tested with the real mouse over Spotify |
+| 16 | Reaching for Mote grabs the edge of the window underneath and resizes it | When a window's resize handle lies along the top of the screen, the middle of that strip belongs to Mote | Tested with the real mouse |
 | 3 | A permission question takes the keyboard for a moment and Mote closes | It asks for the keyboard again if the pointer is still on it | Guarded |
 | 4 | Somebody sends a fake update | Every version is signed, and the key is not in the project | Tested |
 | 5 | An update arrives damaged or tries to write elsewhere | Refused | Tested |

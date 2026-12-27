@@ -57,13 +57,15 @@ public static class V {
   // Full screen means the window gave up its frame to cover everything, as games and films do. A normal window that somebody stretched or maximised to the size of the screen still has its title bar or its edges to pull, however big it is. Store apps keep their frame in full screen, so for those the size decides.
   public static bool Full(int style, bool zoomed, string cls, R r, R m){ if(r.L>m.L||r.T>m.T||r.Rt<m.Rt||r.B<m.B) return false; if(cls=="ApplicationFrameWindow") return !zoomed; return (style&0xC00000)!=0xC00000 && (style&0x40000)==0; }
   // 0: the top middle of the main screen is free, 1: a window is there, 2: a full-screen app is in front.
-  public static int Cover(uint own){
+  // Grip: that window is not maximised, so its resize handle lies along the very top of the screen.
+  public static bool Grip;
+  public static int Cover(uint own){ Grip=false;
     P o; o.X=0;o.Y=0; var m=new MI(); m.Size=Marshal.SizeOf(typeof(MI)); GetMonitorInfo(MonitorFromPoint(o,1),ref m); int mid=(m.Mon.L+m.Mon.Rt)/2, st=0;
     SHQueryUserNotificationState(out st); if(st==3||st==4) return 2;
     IntPtr f=GetForegroundWindow(); R r; if(f!=IntPtr.Zero && GetWindowRect(f,out r) && !Desk(Cls(f))){ uint p; GetWindowThreadProcessId(f,out p); if(p!=own && Full(GetWindowLong(f,-16),IsZoomed(f),Cls(f),r,m.Mon)) return 2; }
      
     int res=0; EnumWindows((h,l)=>{ if(!Seen(h)) return true; uint p; GetWindowThreadProcessId(h,out p); if(p==own) return true; if((GetWindowLong(h,-20)&0x20)!=0) return true; if(Title(h).Length==0) return true; string c=Cls(h); if(Desk(c)) return true;
-      R q; GetWindowRect(h,out q); if(q.T<m.Mon.T+34 && q.B>m.Mon.T+8 && q.L<mid+110 && q.Rt>mid-110){ res=1; return false; } return true; },IntPtr.Zero); return res; }
+      R q; GetWindowRect(h,out q); if(q.T<m.Mon.T+34 && q.B>m.Mon.T+8 && q.L<mid+110 && q.Rt>mid-110){ res=1; Grip=!IsZoomed(h)&&(GetWindowLong(h,-16)&0x40000)!=0&&q.T>=m.Mon.T-10&&q.T<=m.Mon.T+4; return false; } return true; },IntPtr.Zero); return res; }
   // Every app with a normal window: "exe|id" -> title
   public static Dictionary<string,string> Apps(uint own){ var d=new Dictionary<string,string>(); EnumWindows((h,l)=>{ if(!IsWindowVisible(h)) return true; string t=Title(h); if(t.Length==0) return true; if((GetWindowLong(h,-20)&0x80)!=0) return true; int c=0; DwmGetWindowAttribute(h,14,out c,4); if(c==1||c==4) return true; // hidden by the app itself
       uint p; GetWindowThreadProcessId(h,out p); if(p==own) return true; string cl=Cls(h); if(Desk(cl)||cl=="ApplicationFrameWindow"||cl=="CabinetWClass") return true;
@@ -72,7 +74,7 @@ public static class V {
   static bool Dragging(){ var g=new GTI(); g.Size=Marshal.SizeOf(typeof(GTI)); bool ok=GetGUIThreadInfo(0,ref g); if(ok&&(g.Flags&2)!=0) return false; if(ok&&g.c!=IntPtr.Zero&&Cls(g.c)=="CLIPBRDWNDCLASS") return true; for(IntPtr w=IntPtr.Zero;(w=FindWindowEx(IntPtr.Zero,w,"SysDragImage",null))!=IntPtr.Zero;) if(IsWindowVisible(w)) return true; return false; }
   // Says 1 when it is carried into the upper part of the screen, 2 when it is close to the island, 0 when it is let go.
   public static void WatchDrag(){ var t=new Thread(()=>{ int said=0; bool was=false; while(true){ Thread.Sleep(45); try {
-      bool down=GetAsyncKeyState(1)!=0; if(down&&!was){ P z; GetCursorPos(out z); var y=new MI(); y.Size=Marshal.SizeOf(typeof(MI)); GetMonitorInfo(MonitorFromPoint(z,2),ref y); if(z.Y<y.Mon.T+6&&Math.Abs(z.X-(y.Mon.L+y.Mon.Rt)/2)<140) Say("{\"t\":\"press\"}"); } was=down; if(!down){ if(said!=0){ said=0; Say("{\"t\":\"drag\",\"on\":0}"); } continue; } if(said==2) continue;
+      bool down=GetAsyncKeyState(1)!=0; if(down&&!was){ P z; GetCursorPos(out z); var y=new MI(); y.Size=Marshal.SizeOf(typeof(MI)); GetMonitorInfo(MonitorFromPoint(z,2),ref y); if(z.Y<y.Mon.T+6&&Math.Abs(z.X-(y.Mon.L+y.Mon.Rt)/2)<(y.Mon.Rt-y.Mon.L)/5) Say("{\"t\":\"press\"}"); } was=down; if(!down){ if(said!=0){ said=0; Say("{\"t\":\"drag\",\"on\":0}"); } continue; } if(said==2) continue;
       P c; GetCursorPos(out c); var m=new MI(); m.Size=Marshal.SizeOf(typeof(MI)); GetMonitorInfo(MonitorFromPoint(c,2),ref m); int mid=(m.Mon.L+m.Mon.Rt)/2, wide=m.Mon.Rt-m.Mon.L, tall=m.Mon.B-m.Mon.T; bool near=c.Y<m.Mon.T+170&&Math.Abs(c.X-mid)<wide*3/10, high=c.Y<m.Mon.T+tall*6/10;
       if(!near&&(!high||said==1)) continue; if(!Dragging()) continue; said=near?2:1; Say("{\"t\":\"drag\",\"on\":"+said+"}"); } catch {} } }); t.IsBackground=true; t.Start(); }
 }
@@ -132,7 +134,7 @@ while ($true) {
   Start-Sleep -Milliseconds 350; $n++
   if ($n % 8 -eq 0 -and $OwnPid -and -not (Get-Process -Id $OwnPid -ErrorAction SilentlyContinue)) { exit }
   try { $c = [V]::GetClipboardSequenceNumber(); if ($c -ne $clip) { $clip = $c; Start-Sleep -Milliseconds 60; Say @{ t = 'clip'; secret = [V]::Secret() } } } catch {}
-  try { $k = [V]::Cover([uint32]$OwnPid); if ($k -ne $cover) { $cover = $k; Say @{ t = 'cover'; level = $k } } } catch {}
+  try { $k = [V]::Cover([uint32]$OwnPid); $g = [V]::Grip; if ($k -ne $cover -or $g -ne $grip) { $cover = $k; $grip = $g; Say @{ t = 'cover'; level = $k; grip = $g } } } catch {}
   if ($n % 3 -eq 0) { try { Get-Song } catch {} }
   if ($nl -and $n % 5 -eq 0) { try { Get-Alerts } catch {} }
   if ($n % 4 -eq 0) {

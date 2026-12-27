@@ -4,9 +4,9 @@ import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'
 import { isMac, isWin, homeDir, Friendly } from './util.js';
 import * as host from './host.js'; import * as clips from './clips.js'; import * as day from './day.js'; import * as share from './share.js'; import * as lyrics from './lyrics.js'; import * as agents from './agents.js'; import * as sky from './sky.js'; import crypto from 'node:crypto';
 import { startWatch, stopWatch, setAlerts } from './watch.js'; import { watchMoves, moves, moveBack, stopMoves } from './moves.js';
-let say, prefs, savePrefs, describe, song = null, closed = [], cover = 0, quietUntil = 0, dayT, told = new Set(), muted = false, access = null;
+let say, prefs, savePrefs, describe, song = null, closed = [], cover = 0, grip = false, quietUntil = 0, dayT, told = new Set(), muted = false, access = null;
 export const DEFAULTS = { home: 'top', hover: true, clips: true, alerts: 'off', alertApps: [], alertSeen: [], calendars: [], ownCalendar: false, shelf: [], hideShare: false, receive: false, code: null, lights: true, claude: false, claudeKey: null, stay: isMac ? 'always' : 'auto', look: 'black', lyrics: true, verse: false, weather: true, city: null };
-export const state = () => ({ song, cover, closed: closed.length });
+export const state = () => ({ song, cover, grip, closed: closed.length });
 
 /** One lively colour from a cover, bright enough to read on black. */
 export function tint(im) {
@@ -35,7 +35,7 @@ function heard(m) {
     }
     case 'clip': if (!prefs.clips) return; if (m.secret) return; clips.take().then((c) => c && say('clips')).catch((e) => console.error('clips', e.message)); return;
     case 'closed': { if (/(electron|mote|setup|install|unins|update)[^\\/]*$/i.test(m.exe)) return; closed = [{ ...m, at: Date.now() }, ...closed.filter((c) => c.exe !== m.exe)].slice(0, 8); return say('undo'); }
-    case 'cover': cover = m.level; return say('cover', m.level);
+    case 'cover': cover = m.level; grip = !!m.grip; say('grip', grip); return say('cover', m.level);
     case 'drag': return say('dragging', m.on);
     case 'press': return say('press');
     case 'notch': return say('notch', { w: m.w, h: m.h });
@@ -86,7 +86,7 @@ const noteFile = () => path.join(app.getPath('userData'), 'scratch.txt');
 const PLAYERS = [/^spotify$/i, /^apple music$/i, /^music$/i, /^youtube music$/i, /^(tidal|deezer|anghami|amazon music|itunes)$/i], player = async () => { const l = await host.installedApps().catch(() => []); for (const r of PLAYERS) { const a = l.find((x) => r.test(x.name)); if (a) return a; } return null; };
 /** What the interface may ask for. Everything not named here is refused. */
 export const calls = {
-  media: ({ do: what, to }) => (['toggle', 'next', 'prev', 'seek'].includes(what) ? host.media(what, to).then(() => true, (e) => { console.error('media', e.message); return false; }) : false),
+  media: ({ do: what, to }) => (process.env.MOTE_CALM ? true : ['toggle', 'next', 'prev', 'seek'].includes(what) ? host.media(what, to).then(() => true, (e) => { console.error('media', e.message); return false; }) : false),
   volume: ({ to } = {}) => host.volume(to == null ? null : Math.max(0, Math.min(1, +to || 0))).catch(() => null),
   lyrics: () => (prefs.lyrics && song ? lyrics.find(song) : { off: true }),
   outputs: () => host.outputs().catch(() => []), 'use-output': (id) => host.useOutput(String(id)).then(() => true, () => false),
