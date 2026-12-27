@@ -1,0 +1,11 @@
+const $ = (id) => document.getElementById(id), shot = $('shot'), hole = $('hole'), lens = $('lens'), name = $('name'); let a = null, mode = 'area', px, box;
+const done = (v) => window.mote.send('snipped', v);
+window.mote.on('shot', async (m) => { mode = m.mode; shot.src = m.image; await shot.decode(); $('tip').textContent = mode === 'colour' ? 'Click a colour to copy it. Esc to cancel.' : 'Drag over what you want. Esc to cancel.'; if (mode === 'colour') { hole.hidden = true; lens.hidden = name.hidden = false; const c = new OffscreenCanvas(shot.naturalWidth, shot.naturalHeight); px = c.getContext('2d', { willReadFrequently: true }); px.drawImage(shot, 0, 0); } });
+const hex = (e) => { const k = shot.naturalWidth / innerWidth, [r, g, b] = px.getImageData(Math.floor(e.clientX * k), Math.floor(e.clientY * k), 1, 1).data; return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`; };
+addEventListener('pointerdown', (e) => { if (e.button) return done(null); if (mode === 'colour') return px && done({ hex: hex(e) }); a = { x: e.clientX, y: e.clientY }; });
+addEventListener('pointermove', (e) => {
+  if (mode === 'colour' && px) { const k = shot.naturalWidth / innerWidth, x = Math.floor(e.clientX * k), y = Math.floor(e.clientY * k), c = lens.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, 11, 11); c.putImageData(px.getImageData(x - 5, y - 5, 11, 11), 0, 0); c.strokeStyle = '#ffffff'; c.lineWidth = 0.4; c.strokeRect(4.8, 4.8, 1.4, 1.4); const lx = e.clientX + (e.clientX > innerWidth - 180 ? -156 : 24), ly = e.clientY + (e.clientY > innerHeight - 220 ? -170 : 24); lens.style.left = `${lx}px`; lens.style.top = `${ly}px`; name.textContent = hex(e); name.style.left = `${lx + 26}px`; name.style.top = `${ly + 142}px`; return; }
+  if (!a) return; box = { x: Math.min(a.x, e.clientX), y: Math.min(a.y, e.clientY), w: Math.abs(e.clientX - a.x), h: Math.abs(e.clientY - a.y) }; Object.assign(hole.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.w}px`, height: `${box.h}px` });
+});
+addEventListener('pointerup', () => { if (!a) return; if (box && box.w > 5 && box.h > 5) done(box); a = box = null; });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') done(null); });
