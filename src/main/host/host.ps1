@@ -4,6 +4,21 @@ $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Runtime.WindowsRuntime
+# The real picture of an app, see-through where it should be, exactly as the Start menu shows it.
+Add-Type -ReferencedAssemblies System.Drawing @'
+using System; using System.IO; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices;
+public static class Ico {
+  [StructLayout(LayoutKind.Sequential)] public struct SZ { public int X,Y; }
+  [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface F { [PreserveSig] int GetImage(SZ s, int f, out IntPtr b); }
+  [DllImport("shell32.dll", CharSet=CharSet.Unicode, PreserveSig=false)] static extern void SHCreateItemFromParsingName(string p, IntPtr c, [MarshalAs(UnmanagedType.LPStruct)] Guid i, [MarshalAs(UnmanagedType.Interface)] out F o);
+  [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h); [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h); [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr d);
+  [StructLayout(LayoutKind.Sequential)] struct BI { public int Size,W,H; public short P,Bits; public int C,I,XP,YP,U,Im; public int R; }
+  [DllImport("gdi32.dll")] static extern int GetDIBits(IntPtr d, IntPtr b, uint s, uint n, [Out] byte[] p, ref BI i, uint u);
+  public static string Get(string id, int n){ F f; SHCreateItemFromParsingName("shell:AppsFolder\\"+id,IntPtr.Zero,typeof(F).GUID,out f); IntPtr h; SZ z; z.X=n; z.Y=n; if(f.GetImage(z,4,out h)!=0||h==IntPtr.Zero) return null;
+    try { var i=new BI(); i.Size=40; i.W=n; i.H=-n; i.P=1; i.Bits=32; var p=new byte[n*n*4]; IntPtr d=GetDC(IntPtr.Zero); try { if(GetDIBits(d,h,0,(uint)n,p,ref i,0)==0) return null; } finally { ReleaseDC(IntPtr.Zero,d); }
+      using(var b=new Bitmap(n,n,PixelFormat.Format32bppPArgb)){ var k=b.LockBits(new Rectangle(0,0,n,n),ImageLockMode.WriteOnly,PixelFormat.Format32bppPArgb); Marshal.Copy(p,0,k.Scan0,p.Length); b.UnlockBits(k); using(var m=new MemoryStream()){ b.Save(m,ImageFormat.Png); return Convert.ToBase64String(m.ToArray()); } } } finally { DeleteObject(h); } }
+}
+'@
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
 public static class W {
@@ -196,6 +211,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 if ([W]::GetForegroundWindow().ToInt64() -ne [int64]$m.hwnd) { throw 'Could not switch back to that window' }
                 [System.Windows.Forms.SendKeys]::SendWait('^v'); 'ok' }
       'apps'  { @{ list = @(Get-StartApps | ForEach-Object { @{ name = $_.Name; id = $_.AppID } }) } }
+      'appicon' { @{ png = [Ico]::Get($m.key, 96) } }
       'media' { Use-Media $m }
       'vol'   { if ($null -ne $m.to) { [Au]::Set([float]$m.to) }; @{ level = [Au]::Get(); mute = [Au]::Mute() } }
       'outs'  { @{ list = @([Au]::Outs() | ForEach-Object { @{ id = $_[0]; name = $_[1]; on = [bool]$_[2] } }) } }

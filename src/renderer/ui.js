@@ -63,7 +63,9 @@ const mine = { claude: (p) => claudePane(p), send: (p) => sendPane(p), mirror: (
 async function sendPane(p) { if (has() && input.files) return p.append(await sendCard(input, items)); p.append(await sendCard(null)); }
 async function pane(arg, dir = 0) {
   const my = ++paneSeq, t = tab, draft = el('div'), real = $('pane'); const make = mine[t] ?? PANES[t]; if (!make) return; leave();
-  await make(draft, arg); await handsOff(); if (my !== paneSeq || tab !== t) return;   // another tab was chosen meanwhile
+  // What belongs to another tab goes at once. If this one needs a moment, the space stays calm and empty, never filled with the wrong thing.
+  if (real.dataset.of !== t) { const h = Math.max(96, Math.min(240, real.offsetHeight || 0)); real.dataset.of = t; const w = el('div', 'soon'); w.style.height = `${h}px`; real.replaceChildren(w); }
+  try { await make(draft, arg); } catch (e) { console.info('tab', t, e?.message); if (my === paneSeq && tab === t) { const b = el('div', 'blank'); b.append(el('b', '', 'This did not load'), btn('Try again', () => pane(arg))); draft.replaceChildren(b); } } await handsOff(); if (my !== paneSeq || tab !== t) return;   // another tab was chosen meanwhile
   const at = real.dataset.of === t ? real.querySelector('.sets')?.scrollTop : 0; real.dataset.of = t; real.replaceChildren(...draft.childNodes); const sets = real.querySelector('.sets');
   if (sets) { if (at && !arg) sets.scrollTop = at; if (arg === 'pair') sets.scrollTop = 1e4; if (['calendar', 'city', 'mail'].includes(arg)) { const l = sets.querySelector({ city: '.line.city', mail: '.mailset', calendar: '.calset' }[arg]); l?.scrollIntoView({ block: 'center' }); l?.focus(); l?.select?.(); } }
   if (t === 'note' && !glance) real.querySelector('textarea')?.focus(); if (dir) anim(real.firstElementChild, { opacity: 0, transform: `translateX(${dir * 14}px)` }, 300); isle.beat();

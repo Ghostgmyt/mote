@@ -1,6 +1,6 @@
 // Home: one calm row of the things people look for most. The song, the day, the weather, a mirror and the shelf.
 // It is built once and then only its words and pictures change, so nothing is ever swapped out from under a finger.
-import { svg, wave, clock, live } from './island.js';
+import { svg, clock, live } from './island.js';
 import { el, round, posNow } from './panes.js';
 const api = window.mote;
 
@@ -23,7 +23,7 @@ let ui = {}, parts = null, timer = 0, now = { song: null, soon: null, timers: []
 function build() {
   const p = {}, tap = (cls, label, f) => { const b = el('div', cls); b.role = 'button'; b.tabIndex = 0; b.setAttribute('aria-label', label); b.onclick = f; b.onkeydown = (e) => { if (e.target === b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); f(); } }; return b; };
   // the song
-  p.song = tap('h-song', 'Now playing', () => (live.song ? ui.go('playing') : p.player ? api.call('open-player') : 0)); p.cov = el('div', 'h-cov'); p.badge = el('i', 'h-badge'); p.badge.append(wave(3)); p.title = el('b', 'cut'); p.by = el('span', 'cut'); p.title.dir = p.by.dir = 'auto'; p.pro = el('div', 'h-pro'); p.pro.append(el('i'));
+  p.song = tap('h-song', 'Now playing', () => (live.song ? ui.go('playing') : p.player ? api.call('open-player') : 0)); p.cov = el('div', 'h-cov'); p.badge = el('i', 'h-badge'); p.title = el('b', 'cut'); p.by = el('span', 'cut'); p.title.dir = p.by.dir = 'auto'; p.pro = el('div', 'h-pro'); p.pro.append(el('i'));
   const say = (what) => () => api.call('media', { do: what }), ctl = el('div', 'h-ctl'); p.prev = round('skip-back', 'Previous', say('prev')); p.pp = round('play', 'Play', say('toggle')); p.next = round('skip-forward', 'Next', say('next')); ctl.append(p.prev, p.pp, p.next); p.ctl = ctl;
   const st = el('div', 'txt'); st.append(p.title, p.by, p.pro, ctl); p.song.append(p.cov, st);
   // the day
@@ -35,9 +35,9 @@ function build() {
   const row = el('div', 'h-row'), rule = () => el('i', 'h-rule'); row.append(p.song, rule(), p.day, rule(), p.sky, p.mirror, p.shelf); p.row = row; return p;
 }
 function song() {
-  const p = parts, s = now.song, key = JSON.stringify([s?.song, !!s?.art]);
-  if (p.key !== key) { p.key = key; p.cov.replaceChildren(s?.art ? Object.assign(el('img'), { src: s.art, alt: '' }) : svg('music'), p.badge); p.cov.classList.toggle('none', !s?.art); }
-  p.song.style.setProperty('--tint', s?.tint ?? '#e8e8ed'); p.song.classList.toggle('quiet', !s); p.badge.hidden = !s?.playing; put(p.title, s ? s.title : 'Nothing playing'); put(p.by, s ? s.artist || s.app || '' : p.player ? `Open ${p.player}` : 'Play something, anywhere');
+  const p = parts, s = now.song, key = JSON.stringify([s?.song, !!s?.art, !!s?.icon, !!p.face]);
+  if (p.key !== key) { p.key = key; p.cov.replaceChildren(s?.art ? Object.assign(el('img'), { src: s.art, alt: '' }) : !s && p.face ? Object.assign(el('img', 'face'), { src: p.face, alt: '' }) : svg('music'), p.badge); p.badge.replaceChildren(...(s?.icon ? [Object.assign(el('img'), { src: s.icon, alt: '' })] : [])); p.cov.classList.toggle('none', !s?.art); }
+  p.song.style.setProperty('--tint', s?.tint ?? '#e8e8ed'); p.song.classList.toggle('quiet', !s); p.badge.hidden = !s?.icon; put(p.title, s ? s.title : 'Nothing playing'); put(p.by, s ? s.artist || s.app || '' : p.player ? `Open ${p.player}` : 'Play something, anywhere');
   if (p.playing !== !!s?.playing) { p.playing = !!s?.playing; p.pp.replaceChildren(svg(p.playing ? 'pause' : 'play')); p.pp.title = p.playing ? 'Pause' : 'Play'; p.pp.setAttribute('aria-label', p.pp.title); } p.prev.disabled = s?.prev === false; p.next.disabled = s?.next === false; p.ctl.hidden = !s; p.pro.hidden = !s?.dur;
 }
 let dayAt = '';
@@ -55,7 +55,7 @@ const tick = () => { const s = now.song; if (s?.dur) parts.pro.firstChild.style.
 /** Fills Home, or brings it up to date. */
 export function draw(node, news, how) {
   ui = how; now = { ...now, ...news }; const first = !parts; parts ??= build(); if (parts.row.parentNode !== node) node.replaceChildren(parts.row); song(); tick(); clearInterval(timer); timer = setInterval(tick, 1000);
-  if (first) api.call('player').then((a) => { if (a) { parts.player = a.name; song(); } }).catch(() => {});
+  if (first) api.call('player').then((a) => { if (a) { parts.player = a.name; parts.face = a.icon; song(); } }).catch(() => {});
 }
 /** The slower things, each time Home is opened. */
 export const fresh = () => { if (parts) { sky(); shelf(); } };

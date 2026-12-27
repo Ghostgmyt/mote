@@ -8,3 +8,4 @@ Mote's own code is MIT. It also uses or learned from these, all free:
 - **LRCLIB** for lyrics. **FFmpeg**, **Whisper**, **BiRefNet**, **ormbg**, **pdf.js**, **sharp**, **ical.js** and the other libraries in package.json.
 
 - **Open-Meteo** for the weather (data under CC BY 4.0, free for non-commercial use).
+- **Nodemailer** (MIT-0) for sending email.

@@ -11,6 +11,8 @@ An island at the top of your screen, for Windows and Mac. It shows your music, y
 - **Home** shows your song, your day, the weather, a mirror and your shelf. Click any of them. Start typing and it goes straight to **Ask**.
 - Click the weather to change the city, or between °C and °F.
 - Drag a file up there and let go on **Change**, **Send** or **Shelf**.
+- **Email:** drop a file, choose **Send**, then **Email**. It opens in your mail app filled in, or goes straight from Mote once your address is linked in Settings.
+- **Calendar:** Settings, Calendar, then Google, Outlook or iCloud. Copy the link on the page that opens, and Mote notices.
 - Type a question, a sum, `10 min tea`, `100 usd to egp`, an app's name, or what to do with a file.
 
 | Keys | |
@@ -26,7 +28,7 @@ On a Mac, use Cmd in place of Ctrl.
 Removing a background and turning speech into text run on your own computer. If their files did not come with your copy (90 to 200 MB each), Mote fetches them once from huggingface.co the first time you use them, and checks that they are exactly the right ones.
 
 ## What leaves the computer
-Files never go to a server, and neither does the mirror: the camera is on only while you look at it. These do go out, and only when used: the city for the weather (Open-Meteo), a look at Mote's own page for a new version, song name, artist and length (lyrics), a currency lookup, your calendar link to its own server, and a question you send to Claude or ChatGPT.
+Files never go to a server, and neither does the mirror: the camera is on only while you look at it. These do go out, and only when used: the city for the weather (Open-Meteo), an email you send, to your own mail service, a look at Mote's own page for a new version, song name, artist and length (lyrics), a currency lookup, your calendar link to its own server, and a question you send to Claude or ChatGPT.
 
 ## Updates
 Mote looks for a new version every six hours, fetches it quietly (about 0.6 MB) and starts it when you are away from the computer. Every version is signed, and one that does not start is dropped for the last good one. To send one out: raise `version` in `package.json`, run `node tools/release.mjs`, and put the two files from `dist` in a new GitHub release. The address is `updates` in `package.json`: `https://github.com/<owner>/<name>/releases/latest/download/`. If the parts in `dependencies` or Electron change, people are asked to download Mote again instead.

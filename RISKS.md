@@ -137,3 +137,15 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 4 | A long wait before the first words | The translator wakes while the language is being chosen | Tested: 11.6 s before, about half after |
 | 5 | The translator holds on to graphics memory during a game | It lets go as soon as something is full screen, unless it is writing | Not checked with a game |
 
+## Chat, email, calendars, looks (28 December)
+| # | What could happen | Protection | Status |
+|---|---|---|---|
+| 1 | Transparency stops working because of another feature | Each permission is named one by one, and a test checks that the picture behind the glass really arrives. This was a real bug | Tested |
+| 2 | A tab shows another tab's content while the computer is slow | The old content goes at once. This was a real bug | Tested with a slow and a failing computer |
+| 3 | "hello" opens a file window | Talking wins over loose matches. This was a real bug | Tested with 49 phrases |
+| 4 | A test opens something while the computer is in use | Calm tests cannot open, show, copy or lock anything | Tested |
+| 5 | An email goes to the wrong person | Five seconds to undo, and nothing is sent without pressing Send | Tested with a pretend mail server, never with a real one |
+| 6 | Somebody reads the mail password | It is an app password, locked with the computer's sign-in, and can be taken back on the mail's own page | Tested that it is never stored readable |
+| 7 | Mote reads copies while a calendar is being linked | Only for ten minutes after pressing the button, and anything that is not a calendar link is ignored | Tested |
+| 8 | The wrong country | Windows gives several countries one clock, so a guess only counts if the region agrees. Otherwise it asks | Tested |
+| 9 | The strip for the island stays after Mote closes | It is given back when Mote ends, for whatever reason | Not tried on a real screen yet, off by default |

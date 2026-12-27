@@ -91,8 +91,14 @@ export async function copyFiles(files) {
 }
 
 let apps;
+const appsFile = () => path.join(app.getPath('userData'), 'apps.json'); let reading = null;
+/** Every app on this computer. The list from last time is used at once, and a new one is read beside it. */
 export async function installedApps() {
-  if (apps) return apps;
+  if (apps) return apps; reading ??= readApps().then((l) => { apps = l; try { fs.writeFileSync(appsFile(), JSON.stringify(l)); } catch {} return l; }).catch((e) => { reading = null; throw e; });
+  try { const l = JSON.parse(fs.readFileSync(appsFile(), 'utf8')); if (l.length) { reading.catch(() => {}); return l; } } catch {} return reading;
+}
+async function readApps() {
+  let apps;
   if (isWin) apps = (await ask('apps', {}, 20000)).list.filter((a) => !/uninstall|readme|license|help$/i.test(a.name));
   else if (isMac) apps = ['/Applications', '/System/Applications', '/System/Applications/Utilities', path.join(app.getPath('home'), 'Applications')]
     .flatMap((d) => { try { return fs.readdirSync(d).filter((f) => f.endsWith('.app')).map((f) => ({ name: f.slice(0, -4), id: path.join(d, f) })); } catch { return []; } });
@@ -100,6 +106,8 @@ export async function installedApps() {
   return apps;
 }
 const calm = !!process.env.MOTE_CALM;   // see main.js: a calm test opens nothing
+/** The app's own icon, as a picture for the page. Asked for once per app. */
+const faces = new Map(); export function appIcon(id) { if (!id) return Promise.resolve(null); if (!faces.has(id)) faces.set(id, (async () => { try { if (isWin) { const { png } = await ask('appicon', { key: id }, 8000); return png ? `data:image/png;base64,${png}` : null; } if (isMac) { const p = [id, `/Applications/${id}.app`, `/System/Applications/${id}.app`].find((x) => x.startsWith('/') && fs.existsSync(x)); return p ? (await app.getFileIcon(p, { size: 'normal' })).toDataURL() : null; } } catch (e) { console.info('no icon for', id, e.message.slice(0, 80)); } return null; })()); return faces.get(id); }
 export function openApp(id) {
   if (calm) return;
   if (isWin) spawn('explorer.exe', [`shell:AppsFolder\\${id}`], { detached: true, stdio: 'ignore' }).unref();
