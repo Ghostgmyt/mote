@@ -69,7 +69,7 @@ $('gear').onclick = () => go2(tab === 'settings' ? 'home' : 'settings'); $('note
 /** What to show first: whatever matters right now. */
 const best = () => (asks.length ? 'claude' : job || recording || (['busy', 'done'].includes(screenState) && Date.now() - closedAt < 90000) || has() ? 'ask' : 'home');
 function show(fresh = true, { on, focus = true } = {}) {
-  if (open) { if (on) go2(on); if (focus) pin(); return; } open = true; used = true; unfake?.(); glance = !focus; panel.style.opacity = ''; near = {};
+  if (open) { if (on) go2(on); if (focus) pin(); return; } open = true; if (!used) $('pane').replaceChildren(); used = true; unfake?.(); glance = !focus; panel.style.opacity = ''; near = {};
   const keep = job || (['busy', 'done'].includes(screenState) && Date.now() - closedAt < 90000);
   inner.inert = false; api.send('raise'); if (!keep && fresh) reset(false); isle.go('open');
   const next = on ?? best(); tab = ''; go2(keep && !on ? 'ask' : next); if (keep && !on) $('view').hidden = false; if (focus) { api.send('open', true); if (usesList()) q.focus({ preventScroll: true }); } battery(); wall();
