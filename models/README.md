@@ -1,0 +1,3 @@
+- `speech`: Whisper base, from huggingface.co/onnx-community/whisper-base (Apache 2.0)
+- `cutout`: BiRefNet lite, from huggingface.co/onnx-community/BiRefNet_lite-ONNX (MIT)
+- `cutout-light`: ormbg, from huggingface.co/onnx-community/ormbg-ONNX (Apache 2.0)
