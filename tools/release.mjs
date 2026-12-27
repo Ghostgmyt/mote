@@ -1,0 +1,9 @@
+// Makes the two small files an update is made of, signed and ready to put on GitHub. node tools/release.mjs [folder]
+// Raise "version" in package.json first. The key is looked for beside this folder, never inside it.
+import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import zlib from 'node:zlib'; import { parts, signed } from '../src/main/update.js';
+const root = path.resolve(import.meta.dirname, '..'), out = path.resolve(process.argv[2] ?? path.join(root, 'dist')), from = process.env.MOTE_FROM ? path.resolve(process.env.MOTE_FROM) : root, keyFile = process.env.MOTE_KEY ?? path.join(root, '..', 'Mote update key (keep private)', 'key.pem');
+const pkg = JSON.parse(fs.readFileSync(path.join(from, 'package.json'), 'utf8')), files = {}, add = (d) => { for (const e of fs.readdirSync(path.join(from, d), { withFileTypes: true })) { const n = `${d}/${e.name}`; if (e.isDirectory()) add(n); else files[n] = fs.readFileSync(path.join(from, n)).toString('base64'); } };
+add('src'); add('assets'); files['package.json'] = fs.readFileSync(path.join(from, 'package.json')).toString('base64');
+const pack = zlib.gzipSync(JSON.stringify({ files }), { level: 9 }), m = { version: pkg.version, parts: parts(pkg), size: pack.length, sha256: crypto.createHash('sha256').update(pack).digest('hex') };
+m.sig = crypto.sign(null, signed(m), crypto.createPrivateKey(fs.readFileSync(keyFile))).toString('base64'); if (!crypto.verify(null, signed(m), crypto.createPublicKey(fs.readFileSync(path.join(root, 'assets/update-key.pem'))), Buffer.from(m.sig, 'base64'))) throw new Error('This key does not belong to assets/update-key.pem');
+fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, `mote-${m.version}.pack`), pack); fs.writeFileSync(path.join(out, 'latest.json'), JSON.stringify(m, null, 2)); console.log(`Mote ${m.version}: ${Object.keys(files).length} files, ${Math.round(pack.length / 1000)} KB, in ${out}`);
