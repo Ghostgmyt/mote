@@ -1,0 +1,13 @@
+node_modules/
+.tools/
+bin/
+dist/
+studio/
+test/out/
+*.onnx
+*.pack
+# The key that signs updates must never be here
+key.pem
+*private*
+.DS_Store
+Thumbs.db

@@ -1,0 +1,33 @@
+{
+  "name": "mote",
+  "productName": "Mote",
+  "version": "0.2.0",
+  "description": "A tiny desktop helper. Drop things on it, or tell it what you need.",
+  "type": "module",
+  "main": "src/boot.js",
+  "scripts": {
+    "start": "electron .",
+    "release": "node tools/release.mjs"
+  },
+  "updates": "",
+  "license": "MIT",
+  "private": true,
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "docx": "^9.21.0",
+    "fflate": "^0.8.4",
+    "heic-convert": "^2.1.0",
+    "ical.js": "^2.2.1",
+    "jsqr": "^1.4.0",
+    "mammoth": "^1.13.1",
+    "marked": "^18.4.4",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "qrcode": "^1.5.4",
+    "sharp": "^0.35.6",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  }
+}
