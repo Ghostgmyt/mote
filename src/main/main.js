@@ -118,6 +118,7 @@ async function suggest({ input, q }) {
   q = (q ?? '').trim();
   const has = kindsOf(input).length > 0;
   if (has) {
+    if (!q && kindsOf(input).some((k) => ['text!', 'text', 'pdf', 'doc', 'url'].includes(k))) ai.ready().catch(() => {});   // so the translator is at least dressed when it is asked for
     const fit = await fitting(input);
     if (!q) return { rows: fit.map((a) => row(a)) };
     const hit = fit.map((a) => [score(a, q), a]).filter(([s]) => s > 2.5).sort((a, b) => b[0] - a[0] || b[1].rank - a[1].rank).map(([, a]) => row(a));
@@ -311,7 +312,7 @@ handle('move-end', (y) => {
 });
 handle('describe', async (f) => (await Promise.all(f.slice(0, 200).map(describe))).filter(Boolean));
 handle('suggest', suggest); handle('run', runAction); handle('tool', (a) => useTool(a).catch((e) => ({ error: plain(e) })));
-handle('pick', pick);
+handle('pick', pick); handle('warm', (n) => { ai.warm(+n || 0); return true; });
 on('stop', (job) => jobs.get(job)?.abort());
 on('reveal', (f) => { if (fs.existsSync(f)) shell.showItemInFolder(f); });
 on('open-file', (f) => { if (fs.existsSync(f)) shell.openPath(f); });
@@ -367,10 +368,10 @@ function trayMenu() {
 }
 app.whenReady().then(async () => {
   try { Object.assign(prefs, JSON.parse(fs.readFileSync(prefsFile(), 'utf8'))); } catch {}
-  isle.begin({ say, prefs, savePrefs, describe, quiet: true });   // the window asks for its settings as soon as it opens, so they must be there first
+  isle.begin({ say, prefs, savePrefs, describe, quiet: true, busy: () => ai.rest() });   // the window asks for its settings as soon as it opens, so they must be there first
   session.defaultSession.setPermissionRequestHandler((w, what, cb, d) => cb(w === win?.webContents && what === 'media' && !(d.mediaTypes ?? []).includes('audio')));   // the camera for the mirror, and nothing else
   createWindow(); watchPointer(); host.warmUp(); if (prefs.hideShare || prefs.look === 'glass') win.setContentProtection(true);
-  if (!TEST || process.env.MOTE_LIVE) win.webContents.once('did-finish-load', () => isle.begin({ say, prefs, savePrefs, describe })); else isle.begin({ say, prefs, savePrefs, describe, quiet: true });
+  if (!TEST || process.env.MOTE_LIVE) win.webContents.once('did-finish-load', () => isle.begin({ say, prefs, savePrefs, describe, busy: () => ai.rest() })); else isle.begin({ say, prefs, savePrefs, describe, quiet: true });
   const im = nativeImage.createFromPath(path.join(root, isMac ? 'assets/trayTemplate.png' : 'assets/icon.png')); tray = new Tray(im.resize({ width: isMac ? 18 : 32 })); tray.setToolTip('Mote'); trayMenu(); tray.on('click', () => { win.showInactive(); say('toggle'); });
   if (!TEST) { openKey = (isMac ? ['Command+Shift+Space', 'Control+Alt+Space'] : ['Control+Alt+Space', 'Control+Shift+Space', 'Control+Alt+M']).find((k) => globalShortcut.register(k, () => { win.showInactive(); say('toggle'); })); trayMenu(); globalShortcut.register('CommandOrControl+Alt+S', async () => { const r = await snip('area'); if (!r.nothing) say('deliver', r); });
     globalShortcut.register('CommandOrControl+Alt+V', () => { win.showInactive(); say('toggle', 'clips'); }); globalShortcut.register('CommandOrControl+Alt+Z', async () => say('said', await isle.undoLatest())); }

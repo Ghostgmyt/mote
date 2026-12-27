@@ -127,3 +127,13 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 5 | Trying again straight after Stop fails, because the old Word is still closing | Office jobs take turns | Tested |
 | 6 | Reading aloud cannot be stopped | It has a Stop, also after closing and opening Mote | Tested with a pretend voice |
 | 7 | Sending to another computer cannot be stopped | Press the device again | Not checked between two real computers |
+
+## Smoothness and helpers (28 December)
+| # | What could happen | Protection | Status |
+|---|---|---|---|
+| 1 | Black terminals open by themselves | Ollama was started without a hidden console, so Windows opened one for each of its helpers. It now shares a hidden one and closes with Mote. This was a real bug | Tested: 6 windows before, 0 after |
+| 2 | A hitch the first time something is shown | Every kind of screen is rehearsed unseen at the start. With a song on, the first opening lost 33 frames before, 3 after | Tested |
+| 3 | Mote is opened in the middle of that rehearsal | The rehearsal ends and the real things are shown | Tested at 25 moments |
+| 4 | A long wait before the first words | The translator wakes while the language is being chosen | Tested: 11.6 s before, about half after |
+| 5 | The translator holds on to graphics memory during a game | It lets go as soon as something is full screen, unless it is writing | Not checked with a game |
+

@@ -4,7 +4,7 @@ import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'
 import { isMac, isWin, homeDir, Friendly } from './util.js';
 import * as host from './host.js'; import * as clips from './clips.js'; import * as day from './day.js'; import * as share from './share.js'; import * as lyrics from './lyrics.js'; import * as agents from './agents.js'; import * as sky from './sky.js'; import crypto from 'node:crypto';
 import { startWatch, stopWatch, setAlerts } from './watch.js'; import { watchMoves, moves, moveBack, stopMoves } from './moves.js';
-let say, prefs, savePrefs, describe, song = null, closed = [], cover = 0, grip = false, quietUntil = 0, dayT, told = new Set(), muted = false, access = null;
+let say, prefs, savePrefs, describe, busy = () => {}, song = null, closed = [], cover = 0, grip = false, quietUntil = 0, dayT, told = new Set(), muted = false, access = null;
 export const DEFAULTS = { home: 'top', hover: true, clips: true, alerts: 'off', alertApps: [], alertSeen: [], calendars: [], ownCalendar: false, shelf: [], hideShare: false, receive: false, code: null, lights: true, claude: false, claudeKey: null, stay: isMac ? 'always' : 'auto', look: 'black', lyrics: true, verse: false, weather: true, city: null };
 export const state = () => ({ song, cover, grip, closed: closed.length });
 
@@ -35,7 +35,7 @@ function heard(m) {
     }
     case 'clip': if (!prefs.clips) return; if (m.secret) return; clips.take().then((c) => c && say('clips')).catch((e) => console.error('clips', e.message)); return;
     case 'closed': { if (/(electron|mote|setup|install|unins|update)[^\\/]*$/i.test(m.exe)) return; closed = [{ ...m, at: Date.now() }, ...closed.filter((c) => c.exe !== m.exe)].slice(0, 8); return say('undo'); }
-    case 'cover': cover = m.level; grip = !!m.grip; say('grip', grip); return say('cover', m.level);
+    case 'cover': cover = m.level; grip = !!m.grip; say('grip', grip); if (cover === 2) busy(); return say('cover', m.level);
     case 'drag': return say('dragging', m.on);
     case 'press': return say('press');
     case 'notch': return say('notch', { w: m.w, h: m.h });
@@ -110,7 +110,7 @@ export const calls = {
 };
 const places = () => ['desktop', 'downloads', 'documents'].map((p) => app.getPath(p));
 export function begin(o) {
-  ({ say, prefs, savePrefs, describe } = o); if (o.quiet) return; if (prefs.clips) clips.load();
+  ({ say, prefs, savePrefs, describe } = o); busy = o.busy ?? busy; if (o.quiet) return; if (prefs.clips) clips.load();
   startWatch(heard, prefs.alerts === 'off' ? 'off' : 'on'); if (isWin) watchMoves(places()); listen(); if (prefs.claude && prefs.claudeKey) agents.serve(prefs.claudeKey, (m) => say('claude', m));
   powerMonitor.on('on-ac', () => say('power', true)); powerMonitor.on('on-battery', () => say('power', false));
   dayTick(); dayT = setInterval(dayTick, 30000); powerMonitor.on('resume', () => { day.forgetDay(); dayTick(); });

@@ -6,7 +6,13 @@ import path from 'node:path';
 import { Friendly, isWin, isMac, base } from './util.js';
 
 const API = process.env.MOTE_OLLAMA || 'http://127.0.0.1:11434';   // tests talk to a pretend one
-let model;
+let model, size = 0, used = 0, writing = 0;
+/** How much text it keeps in mind. Changing that means loading it all over again, so a bigger one that is still awake is kept. */
+const room = (n) => { const want = n > 6000 ? 12288 : 4096; size = Date.now() - used < 28e4 ? Math.max(size, want) : want; used = Date.now(); return size; };
+/** Wakes the translator while the person is still choosing, so the first words come sooner. Never complains: the real request will. */
+export async function warm(n) { try { await ready(); if (writing) return; await fetch(`${API}/api/generate`, { method: 'POST', body: JSON.stringify({ model, options: { num_ctx: room(n) } }), signal: AbortSignal.timeout(60000) }).then((r) => r.arrayBuffer()); } catch {} }
+/** A game or film started: give the graphics card back straight away. */
+export async function rest() { if (writing || !model || Date.now() - used > 32e4) return; used = 0; try { await fetch(`${API}/api/generate`, { method: 'POST', body: JSON.stringify({ model, keep_alive: 0 }), signal: AbortSignal.timeout(5000) }).then((r) => r.arrayBuffer()); } catch {} }
 
 async function tags() {
   const r = await fetch(`${API}/api/tags`, { signal: AbortSignal.timeout(1500) });
@@ -17,8 +23,9 @@ export async function ready(signal) {
   try { list = await tags(); } catch {
     const exe = [isWin && path.join(process.env.LOCALAPPDATA ?? '', 'Programs/Ollama/ollama.exe'), isMac && '/usr/local/bin/ollama', isMac && '/opt/homebrew/bin/ollama', isMac && '/Applications/Ollama.app/Contents/Resources/ollama'].find((p) => p && fs.existsSync(p));
     if (!exe) throw new Friendly('Writing and translating need Ollama, a free app that keeps everything on your computer. Get it at ollama.com.');
-    spawn(exe, ['serve'], { windowsHide: true, detached: true, stdio: 'ignore' }).unref();
-    for (let i = 0; i < 40 && !list; i++) { signal?.throwIfAborted(); await new Promise((r) => setTimeout(r, 300)); list = await tags().catch(() => null); }
+    // Not detached: Ollama starts helpers of its own, and without a hidden console to share, Windows opens a black terminal for each one. This way it also closes together with Mote.
+    spawn(exe, ['serve'], { windowsHide: true, stdio: 'ignore' }).on('error', (e) => console.error('ollama', e.message)).unref();
+    for (let i = 0; i < 100 && !list; i++) { signal?.throwIfAborted(); await new Promise((r) => setTimeout(r, 120)); list = await tags().catch(() => null); }
     if (!list) throw new Friendly('Ollama did not start. Open it yourself, then try again.');
   }
   if (!list.length) throw new Friendly('Ollama has no language model yet. In a terminal, run: ollama pull qwen3:4b-instruct');
@@ -26,24 +33,26 @@ export async function ready(signal) {
   return model;
 }
 
-export async function chat(system, user, { signal, onText, json, max = 24000 } = {}) {
+export async function chat(...a) { writing++; try { return await talk(...a); } finally { writing--; used = Date.now(); } }
+async function talk(system, user, { signal, onText, json, max = 24000 } = {}) {
   await ready(signal); signal?.throwIfAborted();
   const cut = user.length > max;
   const r = await fetch(`${API}/api/chat`, {
     method: 'POST', signal,
-    body: JSON.stringify({ model, stream: !json, format: json, options: { temperature: json ? 0 : 0.3, num_ctx: user.length > 6000 ? 12288 : 4096 }, messages: [{ role: 'system', content: system }, { role: 'user', content: user.slice(0, max) }] }),
+    body: JSON.stringify({ model, stream: !json, format: json, options: { temperature: json ? 0 : 0.3, num_ctx: room(user.length) }, messages: [{ role: 'system', content: system }, { role: 'user', content: user.slice(0, max) }] }),
   });
   if (!r.ok) throw new Friendly(`The language model could not answer (${r.status}).`);
   if (json) { try { return JSON.parse((await r.json()).message.content); } catch (e) { if (e.name === 'AbortError') throw e; throw new Friendly('That was not clear. Try saying it another way, or pick from the list.'); } }
-  let out = '', buf = '';
+  let out = '', buf = '', said = 0;
   const dec = new TextDecoder();
   for await (const chunk of r.body) {
     buf += dec.decode(chunk, { stream: true });
     let i;
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i); buf = buf.slice(i + 1);
-      if (line.trim()) { out += JSON.parse(line).message?.content ?? ''; onText?.(clean(out)); }
+      if (line.trim()) { out += JSON.parse(line).message?.content ?? ''; }
     }
+    if (onText && Date.now() - said > 32) { const c = clean(out); if (c) { said = Date.now(); onText(c); } }   // thirty times a second is plenty
   }
   return clean(out) + (cut ? '\n\n(Only the first part was read, because it is long.)' : '');
 }

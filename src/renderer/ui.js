@@ -69,7 +69,7 @@ $('gear').onclick = () => go2(tab === 'settings' ? 'home' : 'settings'); $('note
 /** What to show first: whatever matters right now. */
 const best = () => (asks.length ? 'claude' : job || recording || (['busy', 'done'].includes(screenState) && Date.now() - closedAt < 90000) || has() ? 'ask' : 'home');
 function show(fresh = true, { on, focus = true } = {}) {
-  if (open) { if (on) go2(on); if (focus) pin(); return; } open = true; used = true; glance = !focus; panel.style.opacity = ''; near = {};
+  if (open) { if (on) go2(on); if (focus) pin(); return; } open = true; used = true; unfake?.(); glance = !focus; panel.style.opacity = ''; near = {};
   const keep = job || (['busy', 'done'].includes(screenState) && Date.now() - closedAt < 90000);
   inner.inert = false; api.send('raise'); if (!keep && fresh) reset(false); isle.go('open');
   const next = on ?? best(); tab = ''; go2(keep && !on ? 'ask' : next); if (keep && !on) $('view').hidden = false; if (focus) { api.send('open', true); if (usesList()) q.focus({ preventScroll: true }); } battery(); wall();
@@ -91,7 +91,8 @@ function hold() {
   if (has()) {
     if (items.length) held.append(thumbs(items));
     const w = el('div', 'what'), n = items.length;
-    w.append(el('b', '', n ? input.label ?? (n > 1 ? `${n} files` : items[0].name) : input.url ? input.url.replace(/^https?:\/\/(www\.)?/, '') : input.text.trim().replace(/\s+/g, ' ')));
+    w.append(el('b', '', n ? input.label ?? (n > 1 ? `${n} files` : items[0].name) : input.url ? input.url.replace(/^https?:\/\/(www\.)?/, '') : input.text.trim().slice(0, 140).replace(/\s+/g, ' ')));   // only what fits: a whole page on one line is slow to draw
+   
     w.append(el('span', '', n ? (n > 1 ? items.slice(0, 3).map((i) => i.name).join(', ') : items[0].size) : input.url ? 'Web page' : ((n) => `${n} word${n === 1 ? '' : 's'}`)(input.text.trim().split(/\s+/).length))); w.firstChild.dir = 'auto';
     const x = el('button', 'drop'); x.setAttribute('aria-label', 'Let go of this'); x.append(X.cloneNode(true)); x.onclick = () => { if (job) stopNow?.(); reset(); q.focus(); }; held.append(w, x);
   }
@@ -167,7 +168,7 @@ async function choose(r, key) {
   if (drill) { const a = drill, opt = r.typed ? r.title : r.pick; if (a.tool) { drill = null; return tool({ ...a, opt }); } return start(a, opt); }
   if (r.need) { const f = await api.call('pick'); if (!f) return; await give({ files: f }); const s = await api.call('suggest', { input, q: '' }), a = s.rows.find((x) => x.id === r.id); return a ? choose(a) : tell('That does not work with this kind of file.'); }
   if (r.card) return card(r.id);
-  if ((r.options || r.ask) && r.opt == null) { drill = r; q.value = ''; q.focus(); return go(1); }
+  if ((r.options || r.ask) && r.opt == null) { drill = r; q.value = ''; q.focus(); if (r.ai) api.call('warm', (input.text ?? '').length + 900 + (input.files ? 6000 : 0)); return go(1); }
   return r.tool ? tool(r) : start(r, r.free ? r.typed ?? r.title : undefined);
 }
 /** Send and Print show a card of their own instead of a list. */
@@ -188,14 +189,14 @@ const copied = (t) => { api.send('copy', t); hide(); tell('Copied.', 1600); };
 
 /** What is shown while something runs. Stop stays in one place at the top, whatever is written below it, and it answers the moment it is touched. */
 let stopNow = null;
-function working(title, note, stop) {
-  stopNow = stop;
+function working(title, note, stop) { stopNow = stop; const { b, i, nt } = working0(title, note, stop); list = null; swap(b, 1); bar = i; barX.set(0); barX.go(0.06); return { b, nt }; }
+function working0(title, note, stop = () => {}) {
   const b = el('div', 'busy'), top = el('div', 'top'), w = el('div', 'txt'), nt = el('small', '', note), track = el('div', 'bar'), i = el('i'), x = btn('Stop', () => {}); let done = false; const end = (e) => { if (e.button || done) return; done = true; x.disabled = true; stop(); };
-  x.classList.add('halt'); x.prepend(isle.svg('stop')); x.onpointerdown = end; x.onclick = end; nt.setAttribute('role', 'status'); track.append(i); w.append(el('p', '', title), nt); top.append(w, x); b.append(top, track); list = null; swap(b, 1); bar = i; barX.set(0); barX.go(0.06); return { b, nt };
+  x.classList.add('halt'); x.prepend(isle.svg('stop')); x.onpointerdown = end; x.onclick = end; nt.setAttribute('role', 'status'); track.append(i); w.append(el('p', '', title), nt); top.append(w, x); b.append(top, track); return { b, i, nt };
 }
 async function start(a, opt) {
   const my = (job = Date.now() + Math.random()), title = a.free ? 'On it' : a.title; seq++; drill = null; screenState = 'busy'; q.value = '';
-  const { b, nt } = working(title, a.ai || a.free ? 'Thinking on this computer' : '', () => { if (job !== my) return; api.send('stop', my); job = null; isle.live.job = null; isle.refresh(); screenState = 'list'; go(-1); }); lastBusy = { my, nt, b }; isle.live.job = { p: 0.05 };
+  const { b, nt } = working(title, a.ai || a.free ? 'Reading it, on this computer' : '', () => { if (job !== my) return; api.send('stop', my); job = null; isle.live.job = null; isle.refresh(); screenState = 'list'; go(-1); }); lastBusy = { my, nt, b }; isle.live.job = { p: 0.05 };
   const r = await api.call('run', { job: my, id: a.id, input, opt }); if (job !== my) return; job = null; isle.live.job = null; isle.refresh();
   if (r.stopped) { screenState = 'list'; if (!open) tell('Stopped', 1600, 'x'); return go(-1); }
   if (r.setup === 'pair') { screenState = 'list'; if (!open) show(false); return go2('settings', 'pair'); }
@@ -213,6 +214,7 @@ function speak(t) {
 }
 
 function finish(r, title) {
+  const flowed = !!lastBusy?.t?.isConnected; lastBusy = null;
   if (tab !== 'ask') go2('ask'); screenState = 'done'; seq++; list = null; rows = [];
   const b = el('div', r.error ? 'bad' : ''), h = el('div', 'head'), acts = el('div', 'acts'); h.setAttribute('role', 'status');
   h.append((r.error ? X : CHECK).cloneNode(true), el('span', '', r.error ? 'Could not do that' : r.color ? 'Picked and copied' : r.text && !r.items ? r.did ?? title ?? 'Done' : 'Done')); b.append(h);
@@ -228,7 +230,7 @@ function finish(r, title) {
   if (r.qr) { h.remove(); b.className = 'qrs'; const c = el('div', 'qr'); c.append(svg(r.qr)); b.append(c); if (r.link) b.append(el('p', 'addr', r.link)); acts.append(btn('Copy the link', () => { api.send('copy', r.link); }), btn('Done', () => { api.call('stop-sharing'); reset(); }, true)); }
   if (r.text) { const t = el('div', 'text', r.text); t.dir = 'auto'; t.tabIndex = 0; b.append(t); if (r.canPaste) acts.append(btn('Put it back', async () => { hide(); if (!(await api.call('paste-back', r.text))) tell('Copied. Paste it where you need it.'); }, true)); acts.append(btn('Copy', () => copied(r.text), !r.canPaste)); if (!r.secret) acts.append(btn('Keep going', () => give({ text: r.text }))); }
   if (r.note && !r.error) b.append(el('p', 'hint', r.note));
-  if (!acts.children.length) acts.append(btn('Do something else', () => reset(), true)); b.append(acts); swap(b, 1);
+  if (!acts.children.length) acts.append(btn('Do something else', () => reset(), true)); b.append(acts); swap(b, flowed ? 0 : 1);
 }
 
 // ---------- Typing and keys ----------
@@ -307,7 +309,17 @@ api.on('blur', () => { if (!feeding && !own) hide(); });
 api.on('toggle', (on) => { const t = typeof on === 'string' ? on : null; open && !glance && (!t || t === tab) ? hide() : show(true, { on: t ?? best() }); });
 api.on('deliver', (r) => deliver(r));
 api.on('progress', (m) => { const f = hooks.get(m.job); if (f) { if (m.p != null) { f(m.p); if (isle.live.job) { isle.live.job.p = m.p; isle.tick(); } } return; } if (lastBusy?.my !== m.job) return; if (m.p != null) { barX.go(Math.max(barX.to, m.p)); if (isle.live.job) { isle.live.job.p = m.p; isle.tick(); } } if (m.note) lastBusy.nt.textContent = m.note; });
-api.on('partial', (m) => { if (lastBusy?.my !== m.job) return; let t = lastBusy.b.querySelector('.text'); if (!t) { t = el('div', 'text'); t.dir = 'auto'; lastBusy.b.querySelector('.bar').replaceWith(t); t.style.margin = '10px 0 12px'; lastBusy.nt.textContent = 'Writing'; } t.textContent = m.text; t.scrollTop = t.scrollHeight; });
+api.on('partial', (m) => { if (lastBusy?.my !== m.job) return; lastBusy.want = m.text; if (!lastBusy.t) { const t = lastBusy.t = page(input.text?.length); lastBusy.b.querySelector('.bar').replaceWith(t); lastBusy.nt.textContent = 'Writing'; flow(lastBusy); } });
+/** The page that is being written. It gets its full height at once, so the island grows a single time and not with every line. */
+function page(n = 400) { const t = el('div', 'text'); t.dir = 'auto'; t.style.height = `${23 + 19.5 * Math.min(7, Math.max(2, Math.ceil(n / 88) + 1))}px`; t.append(''); return t; }
+/** Words arrive in bursts. They are let out evenly, a little every frame, and the page glides along instead of jumping a line. */
+function flow(L) {
+  let n = 0, was = ''; const t = L.t, node = t.firstChild, step = () => {
+    if (lastBusy !== L || !t.isConnected) return; if (!L.want.startsWith(was)) n = 0; const left = L.want.length - n;
+    if (left > 0) { n += still.matches ? left : Math.max(1, Math.ceil(left * 0.09)); if (/[\uD800-\uDBFF]/.test(L.want[n - 1])) n++; was = L.want.slice(0, n); node.data = was; }
+    const end = t.scrollHeight - t.clientHeight, d = end - t.scrollTop; if (d > 0.5) t.scrollTop = still.matches ? end : t.scrollTop + Math.max(1, d * 0.14); requestAnimationFrame(step);
+  }; step();
+}
 api.on('recording', (on) => { recording = on; isle.live.recording = on ? Date.now() : null; isle.refresh(); clock(); });
 let tick; const clock = () => { clearInterval(tick); const run = () => { const t = timers.filter((x) => x.end > Date.now()).sort((a, b) => a.end - b.end)[0], had = isle.live.timer?.id; isle.live.timer = t ?? null; if (had !== t?.id) isle.refresh(); isle.tick(); if (!t && !recording) clearInterval(tick); }; run(); if (timers.length || recording) tick = setInterval(run, 500); };
 api.on('timers', (t) => { timers = t; setTimers(t); clock(); if (tab === 'today') redraw(); if (open && tab === 'home') paintHome(); });
@@ -367,8 +379,20 @@ attachCards({ stop: () => { if (job) api.send('stop', job); }, thumb: () => $('p
 isle.listenMode((m) => { if (m === 'open' || m === 'zones') isle.setOver(true); });
 place({ home: hi.home, side: hi.side, y: hi.y, height: innerHeight, bar: hi.bar }); wear(prefs); verseRun(); if (hi.song) { isle.live.song = hi.song; shine(hi.song); } go2('home'); reset(false); home1.fresh(); clock(); isle.refresh();
 window.ui = { show, hide, give, go, go2, feed, choose, q, isle, aimZone, pin, hover, state: () => ({ open, glance, tab, screenState, rows, input, mode: isle.now(), asks }) };
+/** Every kind of thing Mote can show is drawn once, too faint to see. The graphics chip has to get ready for each the first time, and that used to be a small hitch at the worst moment, like pressing Translate. */
+let unfake = null;   // puts the real song back at once, if Mote is opened in the middle of this
+async function rehearse() {
+  const two = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 20)))), p = $('pane'), show1 = async (...k) => { if (used) return; const d = el('div'); d.append(...k); p.replaceChildren(d); anim(d, { opacity: 0, transform: 'translateX(18px)' }, 130); await two(); await two(); };
+  const a = working0('Translate', 'Writing'), t = page(400); a.i.style.transform = 'scaleX(.4)'; let g0 = 0; const grow = () => { if (g0++ < 14 && !used) { a.i.style.transform = `scaleX(${g0 / 20})`; requestAnimationFrame(grow); } }; grow(); t.textContent = 'Words, كلمات'; await show1(a.b); await show1(working0('Translate', '').b, t); const f = el('button', 'file'), w = el('div', 'what'), h = el('div', 'head'), ac = el('div', 'acts'), fd = $('field').cloneNode(true); w.append(el('b', '', 'File.pdf'), el('span', '', '2 MB')); f.append(w); h.append(CHECK.cloneNode(true), el('span', '', 'Done')); ac.append(btn('Show', () => {}, true), btn('Copy', () => {})); fd.hidden = false; fd.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id')); fd.id = ''; await show1(h, f, ac); const l1 = el('div', 'list more'), s1 = el('div', 'sel'), hd = el('div', 'what'); l1.append(s1); for (const [x, k] of [['English', 'sparkles'], ['Arabic', 'text-select'], ['French', 'file']]) { const b = el('button', `row${k === 'file' ? ' on' : ''}`); b.append(isle.disc(k), isle.tile('link'), el('span', '', x), el('small', '', 'Use')); l1.append(b); } hd.append(el('b', '', 'Some words'), el('span', '', '2 words')); await show1(hd, fd, l1); const r = await api.call('suggest', { input: {}, q: '' }), g = el('div', 'apps'); for (const x of (r?.tools ?? []).slice(0, 6)) { const b = el('button', 'app'), i = el('i'); b.dataset.k = x.id; i.append(svg(x.icon)); b.append(i, el('span', '', x.short)); g.append(b); } await show1(g, btn('Stop', () => {}));
+  // The same with a song on: its picture, its glow and the coloured light behind it are the heaviest things here.
+  const pic1 = document.createElement('canvas'), x1 = pic1.getContext('2d'), was = isle.live.song; pic1.width = pic1.height = 240; for (const [i, c] of ['#2a4a7a', '#ff7a8c', '#ffb199'].entries()) { x1.fillStyle = c; x1.fillRect(0, i * 80, 240, 80); }
+  const fake = { song: '-', title: 'A song', artist: 'Somebody', app: '', playing: true, pos: 40, dur: 200, at: Date.now(), next: true, prev: true, seek: true, tint: 'rgb(255,122,140)', glow: ['oklch(.62 .21 14)', 'oklch(.5 .2 300)'], art: pic1.toDataURL() };
+  if (!used) { const H = $('home'); p.replaceChildren(); H.hidden = false; home1.draw(H, { song: fake, soon: { id: '-', title: 'A meeting', start: Date.now() + 6e5, end: Date.now() + 9e5 }, timers: [] }, {}); await two(); if (!used) home1.draw(H, { song: fake, soon: null, timers: [{ id: 0, end: Date.now() + 6e5, total: 9e5, label: 'Tea' }] }, {}); anim(H, { opacity: 0, transform: 'translateX(14px)' }, 130); await two(); await two(); if (used) paintHome(); else { H.hidden = true; home1.draw(H, { song: isle.live.song, soon, timers }, {}); home1.rest(); } }
+  if (!used) { unfake = () => { unfake = null; if (isle.live.song === fake) isle.live.song = was; shine(isle.live.song); mood(); }; isle.live.song = fake; shine(fake); document.body.dataset.mood = 'song'; const d = el('div'); await PANES.playing(d); if (!used) { await show1(...d.childNodes); await two(); await two(); } if (!used) leave(); unfake?.(); }
+  for (const n of ['settings', 'shelf', 'today']) { if (used) return; const d = el('div'); await PANES[n](d); await show1(...d.childNodes); }
+}
 // Play the opening twice, too faint to see, so the graphics chip is ready and the first real opening is as smooth as the rest.
-for (const t of ['home', 'playing', 'today']) { if (used || open || feeding || isle.now() === 'peek') break; panel.style.opacity = '0.008'; $('peek').classList.toggle('on', t === 'home'); if (t !== 'home') { tab = t; $('pane').hidden = false; viewBox.hidden = $('home').hidden = true; await pane(); if (used) break; } isle.go('open'); await new Promise((r) => setTimeout(r, 330)); if (used || open || isle.now() === 'peek') break; $('peek').classList.remove('on'); isle.go('compact'); isle.rest(); await new Promise((r) => setTimeout(r, 200)); }
+for (const t of ['home', 'playing', 'today']) { if (used || open || feeding || isle.now() === 'peek') break; panel.style.opacity = '0.008'; $('peek').classList.toggle('on', t === 'home'); if (t !== 'home') { tab = t; $('pane').hidden = false; viewBox.hidden = $('home').hidden = true; await pane(); if (used) break; } isle.go('open'); if (t === 'today') await rehearse(); await new Promise((r) => setTimeout(r, 330)); if (used || open || isle.now() === 'peek') break; $('peek').classList.remove('on'); isle.go('compact'); isle.rest(); await new Promise((r) => setTimeout(r, 200)); }
 if (!open && tab !== 'home') go2('home');
 panel.style.opacity = '';
 if (hi.fresh) setTimeout(() => { if (!open) tell(`Mote is now ${hi.fresh}`, 4000, 'sparkles'); }, 1200);
