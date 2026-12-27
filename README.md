@@ -1,0 +1,38 @@
+# Mote (working name)
+
+An island at the top of your screen, for Windows and Mac. It shows your music, your day and what your computer is doing, and it does everyday jobs with whatever you drop on it. Free. No account.
+
+## Open it
+- **Windows:** double-click `Open Mote.cmd`.
+- **Mac:** open Terminal, type `bash ` with a space after it, drag `Open Mote.command` onto the window and press Return. The first time it fetches the Mac parts into this folder (about 350 MB). To test every part, do the same with `Check Mote.command`; it writes a report to your Desktop.
+
+## Use it
+- Rest your pointer on the top middle edge of the screen. Move away and it leaves.
+- **Home** shows your song, your day, the weather, a mirror and your shelf. Click any of them. Start typing and it goes straight to **Ask**.
+- Click the weather to change the city, or between °C and °F.
+- Drag a file up there and let go on **Change**, **Send** or **Shelf**.
+- Type a question, a sum, `10 min tea`, `100 usd to egp`, an app's name, or what to do with a file.
+
+| Keys | |
+|---|---|
+| Ctrl+Alt+Space, or Ctrl+Shift+Space if another app has taken it | Open or close (Cmd+Shift+Space on a Mac) |
+| Ctrl+Alt+V | Everything you copied |
+| Ctrl+Alt+Z | Bring back the last app or file you closed or deleted |
+| Ctrl+Alt+S | Use part of the screen |
+
+On a Mac, use Cmd in place of Ctrl.
+
+## The offline tools
+Removing a background and turning speech into text run on your own computer. If their files did not come with your copy (90 to 200 MB each), Mote fetches them once from huggingface.co the first time you use them, and checks that they are exactly the right ones.
+
+## What leaves the computer
+Files never go to a server, and neither does the mirror: the camera is on only while you look at it. These do go out, and only when used: the city for the weather (Open-Meteo), a look at Mote's own page for a new version, song name, artist and length (lyrics), a currency lookup, your calendar link to its own server, and a question you send to Claude or ChatGPT.
+
+## Updates
+Mote looks for a new version every six hours, fetches it quietly (about 0.6 MB) and starts it when you are away from the computer. Every version is signed, and one that does not start is dropped for the last good one. To send one out: raise `version` in `package.json`, run `node tools/release.mjs`, and put the two files from `dist` in a new GitHub release. The address is `updates` in `package.json`: `https://github.com/<owner>/<name>/releases/latest/download/`. If the parts in `dependencies` or Electron change, people are asked to download Mote again instead.
+
+## For developers
+`src/main` is the app, `src/renderer` the interface, `src/main/host` the Windows and Mac helpers. `src/boot.js` starts the newest checked version. `test/update.mjs` tests the updater, and `MOTE_TEST=press MOTE_CALM=1` presses every button slowly. Tests run with `MOTE_TEST=<name>` for each file in `test/`; build sample files first with `node test/fixtures.mjs <folder>`. Test copies are invisible, except `click`, which has to be on screen.
+
+## Checks that use the real thing
+`node test/start.mjs` starts Mote the normal way several times. `test/drag.ps1 -Folder <folder with "Test page.pdf"> -Out <pictures> -Max -Drop 0` drags a real file from a full-size window. `node test/use.mjs` uses it with the real mouse and keyboard (Mote must be started with `--remote-debugging-port=47555`). The other tests run Mote in a test mode, so always run these too.

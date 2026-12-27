@@ -1,0 +1,115 @@
+# What could go wrong, and what was done about it
+
+**Tested**: made to happen on purpose on this Windows 11 laptop. **Guarded**: there is protection, but it was not made to happen. **Not checked**: be careful here.
+
+## Files
+| # | What could happen | Protection | Status |
+|---|---|---|---|
+| 1 | Your original gets changed | Results are always new files. Tests compare the original before and after | Tested |
+| 2 | A file with that name exists | Adds (2), (3) | Tested |
+| 3 | Arabic, emoji, `%`, `&`, `[ ]` or `'` in the name | Names are passed safely to every tool | Tested |
+| 4 | The file is damaged, empty, or has the wrong ending | A plain message saying so | Tested |
+| 5 | The file was moved before you pressed the button | A plain message | Tested |
+| 6 | The folder does not allow saving | Saves in Downloads, in the Mote folder | Tested |
+| 7 | You press Stop halfway | The half-made file is removed. This was a real bug, now fixed | Tested |
+| 8 | You start the same thing three times | Three separate results | Tested |
+| 9 | Pictures stay locked and cannot be deleted | Files are released straight away | Tested |
+| 10 | A zip tries to write outside its folder | Refused | Tested |
+| 11 | Hidden Word or Excel left running | Mote closes the copy it started. This was a real bug, now fixed | Tested |
+| 12 | Office gets stuck on a message nobody can see | PDF to Word no longer uses Word at all, because its import hung. Password prompts are refused at once. There is a 3 minute limit | Tested, except the limit |
+| 13 | The file is locked with a password | A plain message | Tested for Word and Excel, guarded for PDF |
+| 14 | The disk is full, or another app holds the file | A plain message | Guarded |
+| 15 | Stopping halfway makes Office blacklist your file | Office only opens a throwaway copy. This was a real bug, now fixed | Tested |
+| 16 | PDF to Word loses the layout | My own converter keeps headings, bold, lists, tables, pictures, columns and Arabic. Complicated designs, forms and magazines will need tidying | Tested on 5 kinds of page |
+| 17 | iPhone HEIC photos | Supported, but I had no sample to try | Not checked |
+
+## Window and motion
+| # | What could happen | Protection | Status |
+|---|---|---|---|
+| 1 | It blocks clicks on things underneath | Only the drawn parts catch the mouse | Tested |
+| 2 | Animation stutters | Measured at 144 frames a second. The first opening is rehearsed unseen at startup, because it used to hitch | Tested |
+| 3 | It covers the wrong place after a screen change | Moves back to its edge | Tested |
+| 4 | The left side looks wrong | Mirrored layout | Tested |
+| 5 | The interface crashes | Reloads by itself | Tested |
+| 6 | The Windows helper stops | Restarts by itself | Tested |
+| 7 | Something is dropped during a job | The job carries on and you are told | Tested |
+| 8 | Words, links, folders or mixed files are dropped | All handled | Tested |
+| 9 | Two copies are started | The second one just opens the first | Guarded |
+| 10 | The shortcut belongs to another app | Clicking still works | Guarded |
+| 11 | The computer sleeps during a timer | The time is worked out again on waking | Guarded |
+| 12 | It sits on top of full-screen games and films | Right-click its tray icon, Hide for an hour | Guarded |
+| 13 | More than one screen, or dragging it by hand | Written for it, but there is only one screen here | Not checked |
+
+## AI
+| # | What could happen | Protection | Status |
+|---|---|---|---|
+| 1 | Ollama is closed | Mote starts it | Tested |
+| 2 | Ollama or its model is missing | Says what to install, free | Guarded |
+| 3 | It gets facts wrong | It is a small model. **Check names, dates and numbers yourself** | Cannot be prevented |
+| 4 | A document hides orders for the AI | Common tricks are removed first and you are told. The AI cannot run anything by itself | Tested; a clever new trick could still work |
+| 5 | It picks the wrong action | Originals are safe, and unclear requests show the choices | Tested on a few phrases |
+| 6 | It writes for too long | Stop works | Tested |
+| 7 | The document is very long | Reads the first part and is told it was cut | Guarded |
+| 8 | Arabic comes out wrong | Reading and translating tried on short samples only | Tested lightly |
+| 9 | Slow first answer | About 30 seconds the first time, then 1 to 2 | Tested |
+| 10 | Speech is misheard, above all with noise or accents | Tried with one clear English voice | Tested lightly |
+| 11 | Background removal runs out of memory | This was a real problem: the fine model needs up to 8 GB. Quick now uses a light model with under 1 GB. Fine is only used when enough is free | Tested |
+| 12 | Hair and glass in background removal | Tried on one simple drawing only | Tested lightly |
+
+## Screen, clipboard and privacy
+| # | What could happen | Protection | Status |
+|---|---|---|---|
+| 1 | It watches all the time | Only looks when you open it or ask | By design |
+| 2 | Files leave the computer | Everything runs here. Going online is only for a page you ask for, a web search, or a typed currency | By design |
+| 3 | The capture is the wrong size on a scaled screen | Checked at 125% | Tested |
+| 4 | You change your mind while selecting | Esc | Tested |
+| 5 | Mote shows up in recordings | It hides itself from them | Guarded |
+| 6 | You quit while recording | Finishes the file first | Guarded |
+| 7 | Nothing, a picture, or several files are copied | All handled | Tested |
+| 8 | Screen pictures pile up | Mote's temporary files are deleted when you quit | Guarded |
+| 9 | Password boxes get read | Skipped | Guarded |
+| 10 | Copied passwords stay in Windows clipboard history | Windows keeps them if you turned that on (Win+V) | Know this |
+| 11 | Selected words, and "Put it back" | Works through Windows accessibility. Windows blocked my test from bringing Word to the front | Not checked |
+
+## Mac
+Nothing below has run on a Mac. I only have this Windows laptop.
+1. It may not start. 2. macOS will ask for Screen Recording, Accessibility and Automation permission. 3. Without them, seeing the screen or the front app does nothing. 4. An app that is not signed gets a warning, and signing costs Apple's yearly fee. 5. FFmpeg has to be installed, free. 6. Word to PDF is simpler without Microsoft Word for Windows. 7. PDF to Word is written to work, but has not been tried. 8. Reading text uses Apple's own reader through code I could not run. 9. Recording may pick the wrong screen. 10. The notch and Spaces may affect where it sits. 11. Files copied together paste as one.
+
+## The island (added 27 December 2026)
+
+| What could go wrong | Status |
+|---|---|
+| Icons show as words if the window is placed before they load | Happened. Fixed, and tested by replaying that order |
+| It covers a game or a film | Tested: hides over full-screen apps |
+| It opens when you only click a browser tab at the top | Tested |
+| A message waits forever for a pointer that is not there | Happened. Fixed and tested |
+| Another always-on-top window takes the click | Suspected. It now moves to the front when it opens. **Not confirmed yet** |
+| Glass keeps reading the screen after closing | Happened. Fixed and tested: stops after 12 seconds |
+| Blur makes opening stutter | Happened. Blur removed from everything that moves |
+| Album colours turn brown on black | Happened. Fixed by eye |
+| A copied password is remembered | Guarded: copies marked private by password managers are never read. A password copied from a plain page is not marked |
+| A stopped transfer leaves half a file | Happened. Fixed and tested |
+| Someone on the same Wi-Fi reads a file sent by QR link | Guarded: secret address, 10 minutes. The link itself is **not encrypted**. Mac to PC is |
+| Claude Code settings get damaged | Tested on a copy: old settings backed up, only our lines removed, a broken file is left alone |
+| Something is approved without you | Tested: it never answers by itself, and shows the whole command |
+| Phone alerts do not arrive | Windows notifications are off on this PC, so this was **never seen working** |
+| Real paper from a printer | **Not checked**: no printer here. Pages were checked as PDFs |
+| Sending between two real computers | **Not checked**: tested within this PC only |
+| Anything on a Mac | **Not checked.** `Check Mote.command` tests each part and writes a report |
+
+## Pressing, Home and updates (28 December)
+| # | What could happen | Protection | Status |
+|---|---|---|---|
+| 1 | On a Mac nothing can be pressed, because a Mac ignores clicks on windows that are not in front | Mote now asks for those clicks. This was a real bug | Not checked on a Mac |
+| 2 | A press is lost because the screen redraws while the button is down | Redraws wait until the finger is up. This was a real bug | Tested: 32 slow presses, and the old code fails the same test |
+| 3 | A permission question takes the keyboard for a moment and Mote closes | It asks for the keyboard again if the pointer is still on it | Guarded |
+| 4 | Somebody sends a fake update | Every version is signed, and the key is not in the project | Tested |
+| 5 | An update arrives damaged or tries to write elsewhere | Refused | Tested |
+| 6 | An update does not start | Dropped after two tries, back to the last good one, never fetched again | Tested |
+| 7 | An update restarts Mote while it is working | Only after five quiet minutes with nothing running, no song, no full-screen app | Guarded |
+| 8 | An update needs new outside parts | Asks to download Mote again | Tested |
+| 9 | The key is lost | No more updates to existing copies. Keep a second copy of the key | Yours to do |
+| 10 | No internet, or the weather service is down | Shows the last weather for three hours, then says so | Guarded |
+| 11 | The wrong city | Guessed from the time zone, one click to change | Tested |
+| 12 | The camera stays on | It stops as soon as the mirror is left or Mote closes | Tested with a pretend camera |
+| 13 | No camera, or it is not allowed | A plain message | Tested for not allowed |
