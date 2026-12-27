@@ -1,0 +1,5 @@
+param([string]$Dir)
+$ErrorActionPreference='Stop'
+$w=New-Object -ComObject Word.Application; try { $w.DisplayAlerts=0; $d=$w.Documents.Add(); $d.Content.Text="Garden club report`rWe planted forty tomato seedlings on Monday.`rSara must order more soil before Friday."; $d.SaveAs2("$Dir\report.docx",16); $d.SaveAs2("$Dir\locked.docx",16,$false,"secret"); $d.Close(0) } finally { $w.Quit([ref]0) }
+$x=New-Object -ComObject Excel.Application; try { $x.DisplayAlerts=$false; $b=$x.Workbooks.Add(); $s=$b.Sheets.Item(1); $s.Cells.Item(1,1)='Plant'; $s.Cells.Item(1,2)='Count'; $s.Cells.Item(2,1)='Tomato'; $s.Cells.Item(2,2)=40; $b.SaveAs("$Dir\table.xlsx",51); $b.SaveAs("$Dir\locked.xlsx",51,"secret"); $b.Close($false) } finally { $x.Quit() }
+$p=New-Object -ComObject PowerPoint.Application; try { $q=$p.Presentations.Add(0); $l=$q.Slides.Add(1,2); $l.Shapes.Item(1).TextFrame.TextRange.Text='Garden plan'; $l.Shapes.Item(2).TextFrame.TextRange.Text='Water daily'; $q.SaveAs("$Dir\slides.pptx",24); $q.Close() } finally { if($p.Presentations.Count -eq 0){$p.Quit()} }

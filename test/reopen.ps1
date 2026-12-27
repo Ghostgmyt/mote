@@ -1,0 +1,2 @@
+# Closes the Mote that is running from this folder and opens it again, the normal way.
+$m = Split-Path $PSScriptRoot; Get-CimInstance Win32_Process -Filter "Name='electron.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' -and $_.CommandLine -like "*$m*" -and $_.CommandLine -notmatch 'mote-start-|studio' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Confirm:$false }; Start-Sleep 2; Start-Process -FilePath "$m\node_modules\electron\dist\electron.exe" -ArgumentList "`"$m\.`"" -WorkingDirectory $m; Start-Sleep 7; 'open'

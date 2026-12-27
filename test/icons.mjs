@@ -1,0 +1,5 @@
+import sharp from 'sharp';
+const orb = `<defs><linearGradient id="b" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e2e2e8"/></linearGradient><radialGradient id="l"><stop offset=".08" stop-color="#0a84ff"/><stop offset=".55" stop-color="#0a84ff" stop-opacity=".45"/><stop offset="1" stop-color="#0a84ff" stop-opacity="0"/></radialGradient><linearGradient id="s" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".75"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient><clipPath id="c"><circle r="50"/></clipPath></defs><g clip-path="url(#c)"><circle r="50" fill="url(#b)"/><circle cy="12" r="46" fill="url(#l)"/><circle r="50" fill="url(#s)"/></g><circle r="49.4" fill="none" stroke="#000" stroke-opacity=".18" stroke-width="1.2"/>`;
+const svg = (i) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-54 -54 108 108">${i}</svg>`);
+await sharp(svg(orb)).png().toFile('assets/icon.png');
+await sharp(svg('<circle r="42" fill="none" stroke="#000" stroke-width="11"/><circle cy="6" r="17"/>')).resize(36, 36).png().toFile('assets/trayTemplate.png');
