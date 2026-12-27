@@ -86,7 +86,7 @@ const noteFile = () => path.join(app.getPath('userData'), 'scratch.txt');
 const PLAYERS = [/^spotify$/i, /^apple music$/i, /^music$/i, /^youtube music$/i, /^(tidal|deezer|anghami|amazon music|itunes)$/i], player = async () => { const l = await host.installedApps().catch(() => []); for (const r of PLAYERS) { const a = l.find((x) => r.test(x.name)); if (a) return a; } return null; };
 /** What the interface may ask for. Everything not named here is refused. */
 export const calls = {
-  media: ({ do: what, to }) => (process.env.MOTE_CALM ? true : ['toggle', 'next', 'prev', 'seek'].includes(what) ? host.media(what, to).then(() => true, (e) => { console.error('media', e.message); return false; }) : false),
+  media: ({ do: what, to }) => (['toggle', 'next', 'prev', 'seek'].includes(what) ? process.env.MOTE_CALM ? true : host.media(what, to).then(() => true, (e) => { console.error('media', e.message); return false; }) : false),
   volume: ({ to } = {}) => host.volume(to == null ? null : Math.max(0, Math.min(1, +to || 0))).catch(() => null),
   lyrics: () => (prefs.lyrics && song ? lyrics.find(song) : { off: true }),
   outputs: () => host.outputs().catch(() => []), 'use-output': (id) => host.useOutput(String(id)).then(() => true, () => false),
