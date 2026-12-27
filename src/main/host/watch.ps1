@@ -1,0 +1,145 @@
+# Long-lived watcher. Writes one JSON line when something changes: a copy, the song, a closed app, what covers the top of the screen, a file drag, an alert.
+# -Alerts: off, or on. When off, notifications are never read.
+param([int]$OwnPid = 0, [string]$Alerts = 'off')
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+Add-Type @'
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Threading; using System.Diagnostics;
+public static class V {
+  public struct R { public int L,T,Rt,B; } public struct P { public int X,Y; }
+  [StructLayout(LayoutKind.Sequential)] struct MI { public int Size; public R Mon; public R Work; public uint F; }
+  [StructLayout(LayoutKind.Sequential)] struct GTI { public int Size; public int Flags; public IntPtr a,b,c,d,e,f; public R r; }
+  [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+  [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint f);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern uint RegisterClipboardFormat(string s);
+  [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr h);
+  [DllImport("user32.dll")] static extern bool CloseClipboard();
+  [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint f);
+  [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr h);
+  [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(P p, uint f);
+  [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MI i);
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out P p);
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+  [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint t, ref GTI g);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string w);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
+  [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int s);
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, uint p);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, uint f, StringBuilder s, ref uint n);
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr h, ref uint n, StringBuilder s);
+  delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+  static readonly object gate = new object();
+  public static void Say(string s){ lock(gate){ Console.Out.WriteLine(s); Console.Out.Flush(); } }
+  static uint F(string s){ return RegisterClipboardFormat(s); }
+  // Password managers mark what they copy. Anything marked is never read.
+  public static bool Secret(){
+    if(IsClipboardFormatAvailable(F("ExcludeClipboardContentFromMonitorProcessing")) || IsClipboardFormatAvailable(F("Clipboard Viewer Ignore"))) return true;
+    uint f=F("CanIncludeInClipboardHistory"); if(!IsClipboardFormatAvailable(f)) return false;
+    for(int i=0;i<5;i++){ if(OpenClipboard(IntPtr.Zero)){ try { IntPtr h=GetClipboardData(f); if(h==IntPtr.Zero) return true; IntPtr p=GlobalLock(h); if(p==IntPtr.Zero) return true; int v=Marshal.ReadInt32(p); GlobalUnlock(h); return v==0; } finally { CloseClipboard(); } } Thread.Sleep(20); }
+    return true; }
+  static string Cls(IntPtr h){ var s=new StringBuilder(80); GetClassName(h,s,80); return s.ToString(); }
+  static string Title(IntPtr h){ var s=new StringBuilder(300); GetWindowText(h,s,300); return s.ToString(); }
+  static bool Seen(IntPtr h){ if(!IsWindowVisible(h)||IsIconic(h)) return false; int c=0; DwmGetWindowAttribute(h,14,out c,4); return c==0; }
+  static bool Desk(string c){ return c=="Progman"||c=="WorkerW"||c=="Shell_TrayWnd"||c=="Shell_SecondaryTrayWnd"||c=="Windows.UI.Core.CoreWindow"||c=="XamlExplorerHostIslandWindow"; }
+  // 0: the top middle of the main screen is free, 1: a window is there, 2: a full-screen app is in front.
+  public static int Cover(uint own){
+    P o; o.X=0;o.Y=0; var m=new MI(); m.Size=Marshal.SizeOf(typeof(MI)); GetMonitorInfo(MonitorFromPoint(o,1),ref m); int mid=(m.Mon.L+m.Mon.Rt)/2, st=0;
+    SHQueryUserNotificationState(out st); if(st==3||st==4) return 2;
+    IntPtr f=GetForegroundWindow(); R r; if(f!=IntPtr.Zero && GetWindowRect(f,out r) && !Desk(Cls(f))){ uint p; GetWindowThreadProcessId(f,out p); bool cap=(GetWindowLong(f,-16)&0xC00000)==0xC00000;
+      if(p!=own && r.L<=m.Mon.L && r.T<=m.Mon.T && r.Rt>=m.Mon.Rt && r.B>=m.Mon.B && !(IsZoomed(f)&&cap)) return 2; }
+    int res=0; EnumWindows((h,l)=>{ if(!Seen(h)) return true; uint p; GetWindowThreadProcessId(h,out p); if(p==own) return true; if((GetWindowLong(h,-20)&0x20)!=0) return true; if(Title(h).Length==0) return true; string c=Cls(h); if(Desk(c)) return true;
+      R q; GetWindowRect(h,out q); if(q.T<m.Mon.T+34 && q.B>m.Mon.T+8 && q.L<mid+110 && q.Rt>mid-110){ res=1; return false; } return true; },IntPtr.Zero); return res; }
+  // Every app with a normal window: "exe|id" -> title
+  public static Dictionary<string,string> Apps(uint own){ var d=new Dictionary<string,string>(); EnumWindows((h,l)=>{ if(!IsWindowVisible(h)) return true; string t=Title(h); if(t.Length==0) return true; if((GetWindowLong(h,-20)&0x80)!=0) return true; int c=0; DwmGetWindowAttribute(h,14,out c,4); if(c==1||c==4) return true; // hidden by the app itself
+      uint p; GetWindowThreadProcessId(h,out p); if(p==own) return true; string cl=Cls(h); if(Desk(cl)||cl=="ApplicationFrameWindow"||cl=="CabinetWClass") return true;
+      IntPtr ph=OpenProcess(0x1000,false,p); if(ph==IntPtr.Zero) return true; try { var s=new StringBuilder(1024); uint n=1024; if(!QueryFullProcessImageName(ph,0,s,ref n)) return true; var a=new StringBuilder(256); uint an=256; string id=GetApplicationUserModelId(ph,ref an,a)==0?a.ToString():""; string k=s.ToString()+"|"+id; if(!d.ContainsKey(k)) d[k]=t; } finally { CloseHandle(ph); } return true; },IntPtr.Zero); return d; }
+  // Notices something being dragged. Every drag between windows is held by a hidden helper window of this class from start to end. The little picture under the pointer is no proof: Windows hides it over title bars and toolbars. Moving a window does not count.
+  static bool Dragging(){ var g=new GTI(); g.Size=Marshal.SizeOf(typeof(GTI)); bool ok=GetGUIThreadInfo(0,ref g); if(ok&&(g.Flags&2)!=0) return false; if(ok&&g.c!=IntPtr.Zero&&Cls(g.c)=="CLIPBRDWNDCLASS") return true; for(IntPtr w=IntPtr.Zero;(w=FindWindowEx(IntPtr.Zero,w,"SysDragImage",null))!=IntPtr.Zero;) if(IsWindowVisible(w)) return true; return false; }
+  // Says 1 when it is carried into the upper part of the screen, 2 when it is close to the island, 0 when it is let go.
+  public static void WatchDrag(){ var t=new Thread(()=>{ int said=0; bool was=false; while(true){ Thread.Sleep(45); try {
+      bool down=GetAsyncKeyState(1)!=0; if(down&&!was){ P z; GetCursorPos(out z); var y=new MI(); y.Size=Marshal.SizeOf(typeof(MI)); GetMonitorInfo(MonitorFromPoint(z,2),ref y); if(z.Y<y.Mon.T+6&&Math.Abs(z.X-(y.Mon.L+y.Mon.Rt)/2)<140) Say("{\"t\":\"press\"}"); } was=down; if(!down){ if(said!=0){ said=0; Say("{\"t\":\"drag\",\"on\":0}"); } continue; } if(said==2) continue;
+      P c; GetCursorPos(out c); var m=new MI(); m.Size=Marshal.SizeOf(typeof(MI)); GetMonitorInfo(MonitorFromPoint(c,2),ref m); int mid=(m.Mon.L+m.Mon.Rt)/2, wide=m.Mon.Rt-m.Mon.L, tall=m.Mon.B-m.Mon.T; bool near=c.Y<m.Mon.T+170&&Math.Abs(c.X-mid)<wide*3/10, high=c.Y<m.Mon.T+tall*6/10;
+      if(!near&&(!high||said==1)) continue; if(!Dragging()) continue; said=near?2:1; Say("{\"t\":\"drag\",\"on\":"+said+"}"); } catch {} } }); t.IsBackground=true; t.Start(); }
+}
+'@
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); if (-not $t.Wait(4000)) { throw 'slow' }; $t.Result }
+[void][Windows.Storage.Streams.IInputStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+[void][Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime]
+$asStream = [System.IO.WindowsRuntimeStreamExtensions].GetMethod('AsStreamForRead', [type[]]@([Windows.Storage.Streams.IInputStream]))
+function Say($o) { [V]::Say(($o | ConvertTo-Json -Compress -Depth 5)) }
+
+[void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+$props = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]
+$mm = $null; try { $mm = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]) } catch {}
+$lastSong = ''; $lastKey = ''
+function Get-Song {
+  $s = $null; if ($mm) { $s = $mm.GetCurrentSession() }
+  if (-not $s) { if ($script:lastKey -ne 'none') { $script:lastKey = 'none'; $script:lastSong = ''; Say @{ t = 'media'; on = $false } }; return }
+  $i = $s.GetPlaybackInfo(); $tl = $s.GetTimelineProperties(); $p = Await ($s.TryGetMediaPropertiesAsync()) $props
+  if (-not $p.Title) { return }
+  $song = "$($s.SourceAppUserModelId)|$($p.Title)|$($p.Artist)|$($p.AlbumTitle)"; $playing = "$($i.PlaybackStatus)" -eq 'Playing'
+  $pos = $tl.Position.TotalSeconds; $dur = $tl.EndTime.TotalSeconds - $tl.StartTime.TotalSeconds; $at = $tl.LastUpdatedTime.ToUnixTimeMilliseconds(); $c = $i.Controls
+  $key = "$song|$playing|$([math]::Round($pos))|$([math]::Round($dur))|$($null -ne $p.Thumbnail)"
+  if ($key -eq $script:lastKey) { return }
+  $o = @{ t = 'media'; on = $true; song = $song; title = $p.Title; artist = $p.Artist; album = $p.AlbumTitle; app = $s.SourceAppUserModelId; playing = $playing; pos = $pos; dur = $dur; at = $at; next = $c.IsNextEnabled; prev = $c.IsPreviousEnabled; seek = $c.IsPlaybackPositionEnabled }
+  if ($p.Thumbnail -and ($song -ne $script:lastSong)) {
+    try { $st = Await ($p.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType]); $n = $asStream.Invoke($null, @($st)); $ms = New-Object IO.MemoryStream; $n.CopyTo($ms); if ($ms.Length -lt 4MB) { $o.art = [Convert]::ToBase64String($ms.ToArray()) }; $n.Dispose(); $script:lastSong = $song } catch {}
+  } elseif (-not $p.Thumbnail) { $script:lastSong = '' }
+  $script:lastKey = $key; Say $o
+}
+
+$seen = $null
+function Get-Alerts {
+  $list = Await ($nl.GetNotificationsAsync([Windows.UI.Notifications.NotificationKinds]::Toast)) ([System.Collections.Generic.IReadOnlyList[Windows.UI.Notifications.UserNotification]])
+  $ids = @{}
+  foreach ($u in $list) {
+    $ids[$u.Id] = 1; if ($null -eq $script:seen -or $script:seen.ContainsKey($u.Id)) { continue }
+    try { $b = $u.Notification.Visual.GetBinding('ToastGeneric'); $x = @($b.GetTextElements() | ForEach-Object { $_.Text }); if ($x.Count) { Say @{ t = 'alert'; id = $u.Id; app = $u.AppInfo.DisplayInfo.DisplayName; aumid = $u.AppInfo.AppUserModelId; text = $x } } } catch {}
+  }
+  $script:seen = $ids
+}
+$nl = $null
+if ($Alerts -eq 'on') {
+  try {
+    [void][Windows.UI.Notifications.Management.UserNotificationListener, Windows.UI.Notifications, ContentType = WindowsRuntime]
+    [void][Windows.UI.Notifications.UserNotification, Windows.UI.Notifications, ContentType = WindowsRuntime]
+    $nl = [Windows.UI.Notifications.Management.UserNotificationListener]::Current; $a = "$($nl.GetAccessStatus())"
+    $set = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' -ErrorAction SilentlyContinue).ToastEnabled
+    Say @{ t = 'alerts'; access = $a; muted = ($set -eq 0) }; if ($a -ne 'Allowed') { $nl = $null }
+  } catch { Say @{ t = 'alerts'; access = 'Unavailable' } }
+}
+
+[V]::WatchDrag()
+$clip = [V]::GetClipboardSequenceNumber(); $cover = -1; $apps = $null; $gone = @{}; $n = 0
+Say @{ t = 'ready' }
+while ($true) {
+  Start-Sleep -Milliseconds 350; $n++
+  if ($n % 8 -eq 0 -and $OwnPid -and -not (Get-Process -Id $OwnPid -ErrorAction SilentlyContinue)) { exit }
+  try { $c = [V]::GetClipboardSequenceNumber(); if ($c -ne $clip) { $clip = $c; Start-Sleep -Milliseconds 60; Say @{ t = 'clip'; secret = [V]::Secret() } } } catch {}
+  try { $k = [V]::Cover([uint32]$OwnPid); if ($k -ne $cover) { $cover = $k; Say @{ t = 'cover'; level = $k } } } catch {}
+  if ($n % 3 -eq 0) { try { Get-Song } catch {} }
+  if ($nl -and $n % 5 -eq 0) { try { Get-Alerts } catch {} }
+  if ($n % 4 -eq 0) {
+    try {
+      $now = [V]::Apps([uint32]$OwnPid)
+      if ($apps) { foreach ($k in $apps.Keys) { if (-not $now.ContainsKey($k) -and -not $gone.ContainsKey($k)) { $gone[$k] = @{ n = 0; title = $apps[$k] } } } }
+      # Wait one more look before calling it closed: a splash screen going away is not a closed app.
+      foreach ($k in @($gone.Keys)) { if ($now.ContainsKey($k)) { $gone.Remove($k) } elseif (++$gone[$k].n -ge 2) { $exe, $id = $k -split '\|', 2; $nm = ''; try { $nm = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileDescription } catch {}; if (-not $nm) { $nm = [IO.Path]::GetFileNameWithoutExtension($exe) }; Say @{ t = 'closed'; exe = $exe; id = $id; name = $nm; title = $gone[$k].title }; $gone.Remove($k) } }
+      $apps = $now
+    } catch {}
+  }
+}

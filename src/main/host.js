@@ -1,0 +1,145 @@
+// Talks to the operating system: what is in front, text in pictures, pasting back, installed apps.
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import fs from 'node:fs';
+import { app } from 'electron';
+import { isWin, isMac, run } from './util.js';
+
+const dir = path.join(import.meta.dirname, 'host').replace('app.asar', 'app.asar.unpacked');
+let child, seq = 0, buf = '';
+const waiting = new Map();
+
+function start() {
+  child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'host.ps1'), '-OwnPid', String(process.pid)], { windowsHide: true });
+  child.stdout.setEncoding('utf8').on('data', (d) => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith('{')) continue;
+      const m = JSON.parse(line), w = waiting.get(m.id);
+      if (!w) continue;
+      waiting.delete(m.id); clearTimeout(w.t);
+      m.ok ? w.res(m.value) : w.rej(new Error(m.error));
+    }
+  });
+  const me = child, gone = () => { if (child && child !== me) return; child = null; buf = ''; for (const w of waiting.values()) { clearTimeout(w.t); w.rej(new Error('The system helper stopped')); } waiting.clear(); };
+  child.on('error', gone); child.on('exit', gone);
+}
+
+export function ask(cmd, args = {}, timeout = 15000) {
+  if (!child) start();
+  return new Promise((res, rej) => {
+    const id = ++seq;
+    const t = setTimeout(() => { waiting.delete(id); rej(new Error('That took too long')); child?.kill(); }, timeout);
+    waiting.set(id, { res, rej, t });
+    child.stdin.write(`${JSON.stringify({ id, cmd, ...args })}\n`);
+  });
+}
+export const warmUp = () => { if (isWin) ask('ping').catch(() => {}); };
+export const stop = () => { child?.stdin.end(); child = null; };
+
+export const osa = (script, lang = 'AppleScript') => run('osascript', ['-l', lang, '-e', script]).then((s) => s.trim());
+
+export async function context() {
+  if (isWin) return ask('ctx', {}, 6000).catch(() => ({}));
+  if (!isMac) return {};
+  // Mac asks the person for permission the first time each app is read.
+  const r = { app: null, files: [], url: null, selection: null };
+  try {
+    const front = await osa('tell application "System Events" to get name of first process whose frontmost is true');
+    r.app = front;
+    if (front === 'Finder') r.files = (await osa('tell application "Finder"\nset o to ""\nrepeat with f in (get selection)\nset o to o & POSIX path of (f as alias) & linefeed\nend repeat\no\nend tell')).split('\n').filter(Boolean);
+    else if (front === 'Safari') r.url = await osa('tell application "Safari" to get URL of front document');
+    else if (/^(Google Chrome|Microsoft Edge|Brave Browser|Arc|Vivaldi)$/.test(front)) r.url = await osa(`tell application "${front}" to get URL of active tab of front window`);
+    else if (/^(Preview|Pages|Numbers|Keynote|TextEdit)$/.test(front)) r.files = [await osa(`tell application "${front}" to get POSIX path of (file of front document as alias)`)].filter((f) => fs.existsSync(f));
+  } catch {}
+  return r;
+}
+
+export async function ocr(file) {
+  if (isWin) return (await ask('ocr', { path: file }, 40000)).text;
+  if (isMac) {
+    return osa(`ObjC.import('Vision'); ObjC.import('AppKit');
+      const u=$.NSURL.fileURLWithPath(${JSON.stringify(file)});
+      const h=$.VNImageRequestHandler.alloc.initWithURLOptions(u,$.NSDictionary.dictionary);
+      const r=$.VNRecognizeTextRequest.alloc.init; r.recognitionLevel=0; r.automaticallyDetectsLanguage=true;
+      h.performRequestsError($.NSArray.arrayWithObject(r),null);
+      const o=[]; for(let i=0;i<r.results.count;i++) o.push(ObjC.unwrap(r.results.objectAtIndex(i).topCandidates(1).objectAtIndex(0).string)); o.join('\\n')`, 'JavaScript');
+  }
+  const { createWorker } = await import('tesseract.js');
+  const w = await createWorker('eng');
+  try { return (await w.recognize(file)).data.text; } finally { await w.terminate(); }
+}
+
+export async function pasteBack(hwnd) {
+  if (isWin) return ask('paste', { hwnd });
+  app.hide?.();
+  return osa('delay 0.15\ntell application "System Events" to keystroke "v" using command down');
+}
+
+export async function clipFiles() {
+  if (isWin) return (await ask('clipfiles')).list;
+  if (isMac) return osa('POSIX path of (the clipboard as «class furl»)').then((f) => [f], () => []);
+  return [];
+}
+export async function copyFiles(files) {
+  if (isWin) await ask('copyfiles', { files });
+  else await osa(`set the clipboard to (POSIX file ${JSON.stringify(files[0])})`);
+  return true;
+}
+
+let apps;
+export async function installedApps() {
+  if (apps) return apps;
+  if (isWin) apps = (await ask('apps', {}, 20000)).list.filter((a) => !/uninstall|readme|license|help$/i.test(a.name));
+  else if (isMac) apps = ['/Applications', '/System/Applications', '/System/Applications/Utilities', path.join(app.getPath('home'), 'Applications')]
+    .flatMap((d) => { try { return fs.readdirSync(d).filter((f) => f.endsWith('.app')).map((f) => ({ name: f.slice(0, -4), id: path.join(d, f) })); } catch { return []; } });
+  else apps = [];
+  return apps;
+}
+export function openApp(id) {
+  if (isWin) spawn('explorer.exe', [`shell:AppsFolder\\${id}`], { detached: true, stdio: 'ignore' }).unref();
+  else spawn('open', [id], { detached: true, stdio: 'ignore' }).unref();
+}
+
+export const officeScript = path.join(dir, 'office.ps1');
+
+// ---------- Sound, music, bin, batteries ----------
+const jxa = (body) => osa(`ObjC.import('Foundation'); $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/MediaRemote.framework/').load; ${body}`, 'JavaScript');
+export async function media(what, to) {
+  if (isWin) return ask('media', { do: what, to }, 5000);
+  if (what === 'seek') return jxa(`ObjC.bindFunction('MRMediaRemoteSetElapsedTime', ['void', ['double']]); $.MRMediaRemoteSetElapsedTime(${+to || 0});`);
+  return jxa(`ObjC.bindFunction('MRMediaRemoteSendCommand', ['bool', ['int', 'id']]); $.MRMediaRemoteSendCommand(${{ toggle: 2, next: 4, prev: 5 }[what]}, $());`);
+}
+export async function volume(to) {
+  if (isWin) return ask('vol', to == null ? {} : { to }, 5000);
+  if (to != null) await osa(`set volume output volume ${Math.round(to * 100)}`);
+  const v = await osa('set v to (get volume settings)\n(output volume of v as text) & "," & (output muted of v as text)'), [l, m] = v.split(','); return { level: (+l || 0) / 100, mute: m === 'true' };
+}
+export const outputs = async () => (isWin ? (await ask('outs', {}, 5000)).list : []);
+export const useOutput = (key) => ask('useout', { key }, 5000);
+export async function binned(max = 12) {
+  if (isWin) return (await ask('binned', { max }, 10000)).list;
+  if (!isMac) return [];
+  const t = await osa('set o to ""\ntell application "Finder"\nrepeat with i in (items of trash)\nset o to o & (name of i) & linefeed\nend repeat\nend tell\no'); return t.split('\n').filter(Boolean).slice(-max).reverse().map((name) => ({ id: name, name, from: '', at: null }));
+}
+export async function unbin(id) {
+  if (isWin) return (await ask('unbin', { key: id }, 20000)).path;
+  // Finder has a Put Back command but no way to call it by name, so press its own shortcut on the chosen item.
+  await osa(`tell application "Finder"\nactivate\nreveal item ${JSON.stringify(id)} of trash\nselect item ${JSON.stringify(id)} of trash\nend tell\ndelay 0.3\ntell application "System Events" to key code 51 using command down`); return null;
+}
+/** Headphones, mice and keyboards that report a battery. */
+export async function batteries() {
+  if (isMac) {
+    const j = JSON.parse(await run('system_profiler', ['SPBluetoothDataType', '-json'])), o = [];
+    for (const c of j.SPBluetoothDataType ?? []) for (const d of c.device_connected ?? []) for (const [name, v] of Object.entries(d)) { const l = ['device_batteryLevelMain', 'device_batteryLevelLeft', 'device_batteryLevelRight'].map((k) => parseInt(v[k])).filter((n) => n >= 0); if (l.length) o.push({ name, level: Math.min(...l) }); } return o;
+  }
+  if (!isWin) return [];
+  const t = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false; $i=@(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match '^BTH(ENUM|LE)' } | ForEach-Object { $_.InstanceId }); if($i.Count){ $n=@{}; Get-PnpDevice -InstanceId $i | ForEach-Object { $n[$_.InstanceId]=$_.FriendlyName }; $off=@{}; Get-PnpDeviceProperty -InstanceId $i -KeyName '{83DA6326-97A6-4088-9453-A1923F573B29} 15' -ErrorAction SilentlyContinue | ForEach-Object { if($_.Data -eq $false){ $off[$_.InstanceId]=1 } }; Get-PnpDeviceProperty -InstanceId $i -KeyName '{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2' -ErrorAction SilentlyContinue | Where-Object { $_.Type -ne 'Empty' -and $null -ne $_.Data -and -not $off[$_.InstanceId] } | ForEach-Object { "$($_.Data)|$($n[$_.InstanceId])" } }`]);
+  const o = new Map(); for (const l of t.split('\n')) { const m = /^(\d+)\|(.+)$/.exec(l.trim()); if (m) o.set(m[2].replace(/ (Hands-Free|Stereo|Avrcp).*$/i, ''), +m[1]); } return [...o].map(([name, level]) => ({ name, level }));
+}
+/** Opens the Windows share panel. True once it is on the screen. */
+export const sharePanel = (list) => new Promise((ok) => { const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'share.ps1'), '-List', list], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); let b = ''; const t = setTimeout(() => ok(false), 15000), end = (v) => { clearTimeout(t); ok(v); }; p.stdout.on('data', (d) => { b += d; if (/SHOWN/.test(b)) end(true); else if (/ERR/.test(b)) { console.error('share', b.trim()); end(false); } }); p.on('error', () => end(false)); p.on('exit', () => end(false)); });
+/** Opens an app again after it was closed. */
+export function reopen({ exe, id }) { if (isWin && id && /WindowsApps/i.test(exe)) return openApp(id); if (isWin) spawn(exe, [], { detached: true, stdio: 'ignore', cwd: path.dirname(exe) }).on('error', (e) => console.error('reopen', e.message)).unref(); else spawn('open', [exe], { detached: true, stdio: 'ignore' }).unref(); }
