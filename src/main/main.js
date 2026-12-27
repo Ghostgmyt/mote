@@ -6,18 +6,21 @@ import { spawn } from 'node:child_process';
 import { root, base, isMac, isWin, kindOf, niceSize, tmpFile, outPath, Friendly, ffmpegPath, homeDir, sweep, task } from './util.js';
 import * as host from './host.js';
 import * as ai from './ai.js';
-import { all, byId, fitting, kindsOf, score } from './actions/index.js';
+import { all, byId, fitting, kindsOf, score, talking } from './actions/index.js';
 import { source } from './actions/words.js';
 import { addNote, noteFile, password } from './actions/everyday.js';
 import * as isle from './island.js';
 import * as paper from './print.js';
 import * as agents from './agents.js';
+import * as mail from './mail.js';
 import { updater } from './update.js';
 import { instant, currency, isCurrency, parseTimer } from './instant.js';
 
 const TEST = !app.isPackaged && process.env.MOTE_TEST;
 if (TEST) app.setPath('userData', path.join(app.getPath('temp'), `mote-test-profile-${process.env.MOTE_PART ?? 'ui'}`));
 if (TEST) fs.rmSync(app.getPath('userData'), { recursive: true, force: true });   // tests start clean, so an old test timer never rings
+// A calm test runs while somebody is using the computer. It may not open, show, copy or lock anything, whatever it presses.
+export const CALM = !!process.env.MOTE_CALM; if (CALM) { const no = (what) => async (x) => { console.log('HELD BACK', what, String(x ?? '').slice(0, 60)); return ''; }; for (const k of ['openPath', 'openExternal', 'showItemInFolder', 'beep']) shell[k] = no(k); dialog.showOpenDialog = async () => { console.log('HELD BACK dialog'); return { canceled: true, filePaths: [] }; }; for (const k of ['writeText', 'write', 'writeImage', 'clear']) if (clipboard[k]) clipboard[k] = no(`clipboard ${k}`); Notification.isSupported = () => false; }
 if (!TEST && !app.requestSingleInstanceLock()) app.exit(0);
 // A surprise should never show a scary system dialog or take Mote down.
 process.on('uncaughtException', (e) => console.error('uncaught', e)); process.on('unhandledRejection', (e) => console.error('unhandled', e));
@@ -42,6 +45,11 @@ function place(d = home()) {
 }
 /** Keeps Mote above every other window. The usual level, "floating", would tuck it in just behind the taskbar, and whenever Windows sends the taskbar back Mote would go with it. */
 function front() { if (win && !win.isDestroyed()) win.setAlwaysOnTop(true, isMac && prefs.home !== 'top' ? 'floating' : 'pop-up-menu'); }
+/** On Windows, with the island always on, a strip as high as the island is kept free at the top, like the menu bar on a Mac. Windows start below it, so their tabs are never covered. */
+let strip = null; function room() {
+  const want = isWin && !TEST && prefs.home === 'top' && prefs.stay === 'always' && prefs.room === true && home().id === screen.getPrimaryDisplay().id; if (want === !!strip) return; if (!want) { strip.stdin.end(); strip = null; return; }
+  const me = strip = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, 'host/room.ps1'), '-Height', '32', '-OwnPid', String(process.pid)], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] }); me.stderr.on('data', (d) => console.error('room', String(d).slice(0, 300))); me.on('error', () => {}); me.stdin.on('error', () => {}); me.on('exit', () => { if (strip === me) strip = null; });
+}
 function createWindow() {
   // acceptFirstMouse: a Mac throws away the first click on any window that is not in front, and Mote never is, so without this nothing on it could be pressed.
   win = new BrowserWindow({
@@ -99,6 +107,7 @@ const TOOLS = [
   { id: 'pick', title: 'Choose a file', short: 'File', icon: 'folder-open', words: 'open browse' },
   { id: 'colour', title: 'Pick a colour from the screen', short: 'Colour', icon: 'pipette', words: 'color eyedropper hex' },
   { id: 'record', title: 'Record the screen', short: 'Record', icon: 'circle-dot', words: 'video capture screen recording' },
+  { id: 'mail', title: 'Write an email', short: 'Email', icon: 'envelope', words: 'email mail gmail outlook send message compose' },
   { id: 'timer', title: 'Set a timer', short: 'Timer', icon: 'timer', words: 'remind reminder alarm countdown', ask: 'How long, like 10 min tea' },
   { id: 'note', title: 'Write a quick note', short: 'Note', icon: 'notebook-pen', words: 'remember jot', ask: 'What should I remember?' },
   { id: 'awake', title: 'Keep the screen on', short: 'Stay on', icon: 'coffee', words: 'awake sleep caffeine' },
@@ -125,8 +134,8 @@ async function suggest({ input, q }) {
     return { rows: [...hit.slice(0, 6), { id: 'free', title: q, icon: icon('sparkles'), free: true, hint: 'On this computer' }, ...big(q)] };
   }
   if (!q) return { tools: TOOLS.map((t) => ({ ...tool(t), on: (t.id === 'awake' && awake != null) || (t.id === 'record' && !!recorder) })) };
-  const rows = [], url = asUrl(q), t = parseTimer(q);
-  let inst = instant(q); if (!inst && isCurrency(q)) inst = await currency(q).catch(() => null);
+  const rows = [], url = asUrl(q); let inst = instant(q); const t = parseTimer(q) ?? (!inst && /^\d+([.:]\d+)?\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\b(?!\s+(to|in|ago)\b)/i.test(q) && q.split(/\s+/).length < 7 ? parseTimer(`timer ${q}`) : null);
+  if (!inst && isCurrency(q)) inst = await currency(q).catch(() => null);
   if (t) rows.push({ id: 'timer', tool: true, title: `Start a ${spoken(t.seconds)} timer${t.label ? ` for ${t.label}` : ''}`, icon: icon('timer'), opt: q });
   const note = /^(?:note|remember)\s*:?\s+(.+)/i.exec(q); if (note) rows.push({ id: 'note', tool: true, title: `Note down “${note[1]}”`, icon: icon('notebook-pen'), opt: note[1] });
   if (url) rows.push({ id: 'use-url', tool: true, title: 'Do something with this page', icon: icon('globe'), opt: url }, { id: 'go', tool: true, title: 'Open in the browser', icon: icon('external-link'), opt: url });
@@ -135,8 +144,9 @@ async function suggest({ input, q }) {
   let apps = [];
   const want = q.replace(/^(open|launch|start|run)\s+/i, ''), w = want.toLowerCase();
   if (w.length > 1) apps = (await Promise.race([host.installedApps().catch(() => []), new Promise((r) => setTimeout(r, 110, []))])).filter((a) => a.name.toLowerCase().split(/[\s-]+/).some((p) => p.startsWith(w)) || a.name.toLowerCase().startsWith(w)).sort((a, b) => a.name.length - b.name.length).slice(0, 3).map((a) => [want === q ? 7 : 20, { id: 'app', tool: true, title: `Open ${a.name}`, icon: icon('app-window'), opt: a.id }]);
-  rows.push(...[...strong, ...acts, ...apps].filter(([s]) => s > 2.5).sort((a, b) => b[0] - a[0]).slice(0, 6).map(([, r]) => r));
-  if (!url && !t && !note && !inst) rows.push({ id: 'answer', title: q, icon: icon('sparkles'), free: true, hint: 'On this computer' }, ...big(q));
+  const found = [...strong, ...acts, ...apps].filter(([s]) => s > 2.5).sort((a, b) => b[0] - a[0]).slice(0, 6), say1 = !url && !t && !note && !inst ? [{ id: 'answer', title: q, icon: icon('message-circle'), free: true, hint: `Ask ${{ claude: 'Claude', chatgpt: 'ChatGPT' }[prefs.brain] ?? 'Mote'}` }] : [];
+  if (say1.length && (talking(q) || !found.length || found[0][0] < (q.length > 3 ? 5.5 : 9))) rows.push(...say1, ...found.slice(0, 4).map(([, r]) => r)); else rows.push(...found.map(([, r]) => r), ...say1);
+  if (say1.length) rows.push(...big(q));
   if (!url && !t && !note) rows.push({ id: 'web', tool: true, title: `Search the web for “${q}”`, icon: icon('search'), opt: q });
   return { instant: inst, rows };
 }
@@ -166,11 +176,13 @@ async function runAction({ job, id, input, opt }) {
 }
 async function doAction(c, id, input, opt) {
     let r;
-    if (id === 'answer') r = { text: await ai.chat('You are a helpful assistant inside a small desktop tool. Answer in plain words, briefly. If you are not sure or it depends on recent events, say so.', opt, c) };
+    if (id === 'answer') r = { text: await converse(typeof opt === 'string' ? { q: opt } : opt, c) };
     else if (id === 'free') r = await free(c, input, opt);
     else if (id === 'ask-claude' || id === 'ask-chatgpt') r = await bigger(id.slice(4), input, opt, c);
     else if (id === 'print') r = await paper.print(c);
     else if (id === 'send-computer') r = await isle.send(c);
+    else if (id === 'mail') r = await mail.send({ ...opt, files: input.files ?? [] }, c);
+    else if (id === 'mail-draft') r = { draft: await ai.chat('You write emails for the person using a small desktop tool. From their short notes, write the email they would send: natural, friendly, clear, no longer than needed, in the language of the notes. Never invent facts, names, dates or promises. Where a name is missing, simply leave it out.', String(opt).slice(0, 6000), { signal: c.signal, json: { type: 'object', properties: { subject: { type: 'string' }, message: { type: 'string' } }, required: ['subject', 'message'] } }) };
     else if (id === 'send-phone') r = await isle.toPhone(c.files);
     else {
       const a = byId[id]; if (!a) throw new Friendly('That is not something Mote can do yet.');
@@ -180,6 +192,12 @@ async function doAction(c, id, input, opt) {
     if (r.files) { const before = input.files?.length === 1 && r.files.length === 1 ? fs.statSync(input.files[0], { throwIfNoEntry: false })?.size : null; r.count = r.files.length; r.items = (await Promise.all(r.files.slice(0, 5).map(describe))).filter(Boolean); if (before && r.items[0]?.bytes < before * 0.97 && /small/.test(r.items[0].name)) r.items[0].was = niceSize(before); }
     if (r.replace) r.canPaste = !!(input.fromSelection && (ctx.hwnd || isMac));
     return r;
+}
+/** A conversation. On this computer by default, or with the person's own Claude or ChatGPT. */
+async function converse({ q, past = [], who = 'pc' }, c) {
+  past = past.slice(-12).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.content).slice(0, 6000) })); q = String(q).slice(0, 12000);
+  if (who !== 'pc' && agents.find(who)) return agents.ask(who, `${past.length ? `Our conversation so far:\n${past.map((m) => `${m.role === 'user' ? 'Me' : 'You'}: ${m.content}`).join('\n\n')}\n\n` : ''}${past.length ? 'Me: ' : ''}${q}\n\n(Answer in the chat of a small desktop tool: plain words, no headings or tables, as short as the question allows.)`, c);
+  return ai.talk([...past, { role: 'user', content: q }], c);
 }
 /** Passes a question to Claude or ChatGPT: through their own app if it is installed, otherwise in the browser. */
 async function bigger(who, input, q, c) {
@@ -240,7 +258,7 @@ async function useTool({ id, opt }) {
     case 'results': await shell.openPath(homeDir()); return { close: true };
     case 'password': { const p = password(); return { text: p, secret: true }; }
     case 'awake': if (awake != null) { powerSaveBlocker.stop(awake); awake = null; return { note: 'Your screen can sleep again.', brief: true }; } awake = powerSaveBlocker.start('prevent-display-sleep'); return { note: 'The screen will stay on until you turn this off.', brief: true };
-    case 'lock': if (isWin) spawn('rundll32.exe', ['user32.dll,LockWorkStation']); else spawn('pmset', ['displaysleepnow']); return { close: true };
+    case 'lock': if (CALM) return { close: true }; if (isWin) spawn('rundll32.exe', ['user32.dll,LockWorkStation']); else spawn('pmset', ['displaysleepnow']); return { close: true };
     case 'app': host.openApp(opt); return { close: true };
     case 'go': if (/^https?:/i.test(opt)) await shell.openExternal(opt); return { close: true };
     case 'web': await shell.openExternal(`https://duckduckgo.com/?q=${encodeURIComponent(opt)}`); return { close: true };
@@ -267,6 +285,7 @@ async function grab(d) {
 }
 let snipping = false;
 async function snip(mode) {
+  if (CALM) return { nothing: true };
   if (snipping) return { nothing: true }; snipping = true; pinned = true;
   const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()); let w;
   try {
@@ -286,6 +305,7 @@ async function snip(mode) {
 }
 
 function record() {
+  if (CALM) return { note: 'Recording. Click me when you are done.', brief: true };
   if (recorder) { const r = recorder; r.p.stdin.write('q'); return r.done; }
   const d = home(), out = outPath(null, '.mp4', 'recording');
   const b = isWin ? screen.dipToScreenRect(null, d.bounds) : null;
@@ -299,9 +319,9 @@ function record() {
 }
 
 // ---------- Messages from the interface ----------
-const mine = (fn) => (e, a) => { if (!win || e.sender !== win.webContents) throw new Error('Not allowed'); return fn(a); };
+const mine = (fn) => (e, a) => { if (!win || win.isDestroyed() || e.sender !== win.webContents) throw new Error('Not allowed'); return fn(a); };
 const accent = () => { try { return systemPreferences.getAccentColor().slice(0, 6) || '0a84ff'; } catch { return '0a84ff'; } };
-const on = (ch, fn) => ipcMain.on(ch, mine(fn)), handle = (ch, fn) => ipcMain.handle(ch, mine(fn));
+const on = (ch, fn) => ipcMain.on(ch, (e, a) => { if (win && !win.isDestroyed() && e.sender === win.webContents) fn(a); }), handle = (ch, fn) => ipcMain.handle(ch, mine(fn));
 on('hits', (r) => { hits = r; });
 on('raise', () => { if (win.isVisible()) { front(); win.moveTop(); } });   // another always-on-top window above it would take its clicks
 on('open', (v) => { setOpen(v).catch(console.error); });
@@ -312,6 +332,8 @@ handle('move-end', (y) => {
 });
 handle('describe', async (f) => (await Promise.all(f.slice(0, 200).map(describe))).filter(Boolean));
 handle('suggest', suggest); handle('run', runAction); handle('tool', (a) => useTool(a).catch((e) => ({ error: plain(e) })));
+handle('brains', () => ['claude', 'chatgpt'].filter((w) => agents.find(w)));
+handle('mail-ways', () => mail.ways()); handle('mail-link', (a) => (a?.help ? (mail.helpPage(a.address) ? (shell.openExternal(mail.helpPage(a.address)), true) : false) : mail.link({ address: a?.address, pass: a?.pass }))); handle('mail-unlink', () => mail.unlink());
 handle('pick', pick); handle('warm', (n) => { ai.warm(+n || 0); return true; });
 on('stop', (job) => jobs.get(job)?.abort());
 on('reveal', (f) => { if (fs.existsSync(f)) shell.showItemInFolder(f); });
@@ -322,7 +344,7 @@ handle('paste-back', async (t) => { await clipboard.writeText(t); await setOpen(
 handle('undo', async () => { const u = lastUndo; lastUndo = null; if (u) for (const [a, b] of u) await fsp.rename(a, b); return true; });
 handle('drag', async (files) => { const f = files.filter((x) => fs.existsSync(x)); if (!f.length) return; let ic = await app.getFileIcon(f[0], { size: 'large' }).catch(() => null); if (!ic || ic.isEmpty()) ic = nativeImage.createFromPath(path.join(root, 'assets/icon.png')).resize({ width: 48 }); pinned = true; win.webContents.startDrag({ file: f[0], files: f, icon: ic }); pinned = false; });
 handle('hello', () => { const fresh = up?.works() ?? null; const met = prefs.met; prefs.met = true; savePrefs(); return { met, fresh, mac: isMac, accent: accent(), timers: prefs.timers, side: prefs.side, y: prefs.y, home: prefs.home, bar: isMac && prefs.home === 'top' ? home().workArea.y - home().bounds.y : 0, song: isle.state().song, cover: isle.state().cover, grip: isle.state().grip, icons: icons, settings: isle.settings() }; });
-for (const [ch, fn] of Object.entries(isle.calls)) handle(ch, fn);
+for (const [ch, fn] of Object.entries(isle.calls)) handle(ch, ch === 'set' ? async (a) => { const r = await fn(a); room(); return r; } : fn);
 /** The mirror. The camera is only on while it is showing, and nothing is ever saved or sent. */
 handle('camera', async () => (isMac ? systemPreferences.askForMediaAccess('camera').catch(() => false) : systemPreferences.getMediaAccessStatus('camera') !== 'denied'));
 handle('clip-paste', async (id) => { if (!(await isle.calls['clip-copy'](id))) return false; await setOpen(false); try { await host.pasteBack(ctx.hwnd); return true; } catch { return false; } });
@@ -333,7 +355,7 @@ handle('share-system', async (files) => {
   if (isMac) { const { ShareMenu } = await import('electron'); pinned = true; new ShareMenu({ filePaths: f }).popup({ browserWindow: win, x: Math.round(TOP / 2), y: 60, callback: () => { pinned = false; } }); return true; }
   const l = tmpFile('.txt'); await fsp.writeFile(l, f.join('\r\n'), 'utf8'); return host.sharePanel(l);
 });
-handle('home', (v) => { isle.calls.set({ k: 'home', v }); place(); trayMenu(); return true; });
+handle('home', (v) => { isle.calls.set({ k: 'home', v }); place(); trayMenu(); room(); return true; });
 // Glass has to be left out of screen pictures, or it would see itself, like two mirrors.
 const guard = () => win.setContentProtection(!!prefs.hideShare || (prefs.look === 'glass'));
 handle('share-hidden', async (v) => { const s = await isle.calls.set({ k: 'hideShare', v }); guard(); return s; });
@@ -369,14 +391,14 @@ function trayMenu() {
 app.whenReady().then(async () => {
   try { Object.assign(prefs, JSON.parse(fs.readFileSync(prefsFile(), 'utf8'))); } catch {}
   isle.begin({ say, prefs, savePrefs, describe, quiet: true, busy: () => ai.rest() });   // the window asks for its settings as soon as it opens, so they must be there first
-  session.defaultSession.setPermissionRequestHandler((w, what, cb, d) => cb(w === win?.webContents && what === 'media' && !(d.mediaTypes ?? []).includes('audio')));   // the camera for the mirror, and nothing else
-  createWindow(); watchPointer(); host.warmUp(); if (prefs.hideShare || prefs.look === 'glass') win.setContentProtection(true);
+  session.defaultSession.setPermissionRequestHandler((w, what, cb, d) => cb(w === win?.webContents && !(d.mediaTypes ?? []).includes('audio') && (what === 'media' || (what === 'display-capture' && prefs.look === 'glass'))));   // the camera for the mirror, the picture behind the glass, and nothing else
+  mail.begin(prefs, savePrefs); createWindow(); watchPointer(); host.warmUp(); if (prefs.hideShare || prefs.look === 'glass') win.setContentProtection(true);
   if (!TEST || process.env.MOTE_LIVE) win.webContents.once('did-finish-load', () => isle.begin({ say, prefs, savePrefs, describe, busy: () => ai.rest() })); else isle.begin({ say, prefs, savePrefs, describe, quiet: true });
   const im = nativeImage.createFromPath(path.join(root, isMac ? 'assets/trayTemplate.png' : 'assets/icon.png')); tray = new Tray(im.resize({ width: isMac ? 18 : 32 })); tray.setToolTip('Mote'); trayMenu(); tray.on('click', () => { win.showInactive(); say('toggle'); });
   if (!TEST) { openKey = (isMac ? ['Command+Shift+Space', 'Control+Alt+Space'] : ['Control+Alt+Space', 'Control+Shift+Space', 'Control+Alt+M']).find((k) => globalShortcut.register(k, () => { win.showInactive(); say('toggle'); })); trayMenu(); globalShortcut.register('CommandOrControl+Alt+S', async () => { const r = await snip('area'); if (!r.nothing) say('deliver', r); });
     globalShortcut.register('CommandOrControl+Alt+V', () => { win.showInactive(); say('toggle', 'clips'); }); globalShortcut.register('CommandOrControl+Alt+Z', async () => say('said', await isle.undoLatest())); }
   for (const t of prefs.timers) armTimer(t);
-  if (!TEST) keepFresh();
+  if (!TEST) { keepFresh(); room(); }
   if (!TEST) setTimeout(() => host.installedApps().catch(() => {}), 2500);   // read early, so the first thing typed never waits for it
   powerMonitor.on('resume', () => { for (const t of [...prefs.timers]) armTimer(t); });   // clocks drift while the computer sleeps
   sweep(false);
@@ -388,4 +410,4 @@ let leaving = false;
 app.on('before-quit', (e) => { if (recorder && !leaving) { e.preventDefault(); leaving = true; recorder.p.stdin.write('q'); Promise.race([recorder.done, new Promise((r) => setTimeout(r, 5000))]).then(() => app.quit()); } });
 app.on('second-instance', () => { win?.showInactive(); say('toggle'); });
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => { if (!TEST) sweep(true); globalShortcut.unregisterAll(); isle.end(); paper.closePrint(); host.stop(); recorder?.p.stdin.write('q'); });
+app.on('will-quit', () => { if (!TEST) sweep(true); globalShortcut.unregisterAll(); strip?.stdin.end(); isle.end(); paper.closePrint(); host.stop(); recorder?.p.stdin.write('q'); });

@@ -1,11 +1,11 @@
 // Everything the island shows that comes from the computer: music, copies, the day, the shelf, undo, alerts and sending.
 import { app, clipboard, dialog, nativeImage, powerMonitor, safeStorage, shell } from 'electron';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
-import { isMac, isWin, homeDir, Friendly } from './util.js';
+import { isMac, isWin, homeDir, Friendly, run } from './util.js';
 import * as host from './host.js'; import * as clips from './clips.js'; import * as day from './day.js'; import * as share from './share.js'; import * as lyrics from './lyrics.js'; import * as agents from './agents.js'; import * as sky from './sky.js'; import crypto from 'node:crypto';
 import { startWatch, stopWatch, setAlerts } from './watch.js'; import { watchMoves, moves, moveBack, stopMoves } from './moves.js';
 let say, prefs, savePrefs, describe, busy = () => {}, song = null, closed = [], cover = 0, grip = false, quietUntil = 0, dayT, told = new Set(), muted = false, access = null;
-export const DEFAULTS = { home: 'top', hover: true, clips: true, alerts: 'off', alertApps: [], alertSeen: [], calendars: [], ownCalendar: false, shelf: [], hideShare: false, receive: false, code: null, lights: true, claude: false, claudeKey: null, stay: isMac ? 'always' : 'auto', look: 'black', lyrics: true, verse: false, weather: true, city: null };
+export const DEFAULTS = { home: 'top', hover: true, clips: true, alerts: 'off', alertApps: [], alertSeen: [], calendars: [], ownCalendar: false, shelf: [], hideShare: false, receive: false, code: null, lights: true, claude: false, claudeKey: null, stay: isMac ? 'always' : 'auto', look: 'black', lyrics: true, verse: false, weather: true, city: null, leave: true, room: false, brain: 'pc', mails: [] };
 export const state = () => ({ song, cover, grip, closed: closed.length });
 
 /** One lively colour from a cover, bright enough to read on black. */
@@ -33,7 +33,7 @@ function heard(m) {
       if (m.art) try { const im = nativeImage.createFromBuffer(Buffer.from(m.art, 'base64')), z = im.getSize(); if (!im.isEmpty()) { const k = Math.min(z.width, z.height), sq = im.crop({ x: Math.round((z.width - k) / 2), y: Math.round((z.height - k) / 2), width: k, height: k }); s.art = sq.resize({ width: Math.min(k, 240), quality: 'best' }).toDataURL(); s.tint = tint(sq); s.glow = glow(sq); } } catch (e) { console.error('cover', e.message); }
       delete s.t; song = s; say('media', s); if (song) song.fresh = false; return;
     }
-    case 'clip': if (!prefs.clips) return; if (m.secret) return; clips.take().then((c) => c && say('clips')).catch((e) => console.error('clips', e.message)); return;
+    case 'clip': if (waiting && !m.secret) seek(); if (!prefs.clips) return; if (m.secret) return; clips.take().then((c) => c && say('clips')).catch((e) => console.error('clips', e.message)); return;
     case 'closed': { if (/(electron|mote|setup|install|unins|update)[^\\/]*$/i.test(m.exe)) return; closed = [{ ...m, at: Date.now() }, ...closed.filter((c) => c.exe !== m.exe)].slice(0, 8); return say('undo'); }
     case 'cover': cover = m.level; grip = !!m.grip; say('grip', grip); if (cover === 2) busy(); return say('cover', m.level);
     case 'drag': return say('dragging', m.on);
@@ -51,11 +51,21 @@ function alertIn(a) {
   say('alert', { app: a.app, title: (title ?? a.app).slice(0, 120), text, eta: eta ? `${eta[1]} min` : null });
 }
 
+const region = () => { try { return isWin ? app.getLocaleCountryCode() || null : null; } catch { return null; } };
+
 // ---------- The day ----------
 const links = () => prefs.calendars.map((c) => { try { return c.lock ? safeStorage.decryptString(Buffer.from(c.lock, 'base64')) : c.link; } catch { return null; } }).filter(Boolean);
 const lock = (l) => { try { return !isMac && safeStorage.isEncryptionAvailable() ? { lock: safeStorage.encryptString(l).toString('base64') } : { link: l }; } catch { return { link: l }; } };   // a calendar link is a secret, so it is not kept as plain text
 export async function today(force) { const has = links().length > 0 || prefs.ownCalendar, d = has ? await day.upcoming({ links: links(), own: prefs.ownCalendar, force }) : { list: [], errors: 0 }; return { has, errors: d.errors, events: d.list.slice(0, 12) }; }
 async function dayTick() { try { const { events } = await today(); for (const e of events) { const m = (e.start - Date.now()) / 6e4; for (const at of [10, 1]) { const k = `${e.id}|${at}`; if (!e.allDay && m > at - 1.2 && m <= at && !told.has(k)) { told.add(k); say('soon', { ...e, mins: Math.max(1, Math.round(m)) }); } } } say('day', events); } catch (e) { console.error('day', e.message); } }
+
+// Linking a calendar: its own page opens, the person presses Copy there, and Mote notices by itself. Nothing has to be pasted, and no password is ever asked for.
+const CAL = { google: ['Google Calendar', 'https://calendar.google.com/calendar/u/0/r/settings'], outlook: ['Outlook', 'https://outlook.live.com/calendar/0/options/calendar/SharedCalendars'], apple: ['iCloud', 'https://www.icloud.com/calendar/'] }; let waiting = null;
+async function seek() { const w = waiting; if (!w || Date.now() > w.until) { waiting = null; return; } const l = day.calLink(await clipboard.readText()); if (!l || w.busy === l) return; w.busy = l; const r = await addCal(l, CAL[w.who]?.[0]); w.busy = null; if (r.ok) waiting = null; say('calendar', r); }
+async function addCal(link, name) {
+  try { await day.check(link); } catch (e) { return { error: e instanceof Friendly ? e.message : 'That calendar could not be read. Check your internet, then copy the link again.' }; }
+  const file = !/^https:/.test(link), n = name ?? (file ? path.basename(link).replace(/\.ics$/i, '') : new URL(link).hostname.replace(/^(www|calendar|outlook)\./, '')), same = links(); if (!same.includes(link)) prefs.calendars = [...prefs.calendars, { name: n, ...lock(link) }]; savePrefs(); day.forgetDay(); const d = await today(true); dayTick(); say('settings'); return { ok: true, name: n, count: d.events.length, next: d.events[0]?.title ?? null };
+}
 
 // ---------- Undo ----------
 const ago = () => Date.now() - 864e5;
@@ -79,8 +89,8 @@ export function keep(files) { prefs.shelf = [...new Set([...files, ...prefs.shel
 async function shelf() { prefs.shelf = prefs.shelf.filter((f) => fs.existsSync(f)); return (await Promise.all(prefs.shelf.map(describe))).filter(Boolean); }
 
 const flag = (k) => (v) => { prefs[k] = !!v; };
-const SET = { hover: flag('hover'), clips: flag('clips'), hideShare: flag('hideShare'), lights: flag('lights'), claude: flag('claude'), lyrics: flag('lyrics'), weather: flag('weather'), degrees: (v) => { if (['c', 'f'].includes(v)) { prefs.degrees = v; sky.forget(); } }, verse: flag('verse'), stay: (v) => { if (['always', 'auto'].includes(v)) prefs.stay = v; }, look: (v) => { if (['black', 'glass'].includes(v)) prefs.look = v; }, receive: flag('receive'), ownCalendar: flag('ownCalendar'), home: (v) => { if (['top', 'side'].includes(v)) prefs.home = v; }, alerts: (v) => { if (['off', 'phone', 'apps', 'all'].includes(v)) prefs.alerts = v; }, alertApps: (v) => { if (Array.isArray(v)) prefs.alertApps = v.map(String).slice(0, 30); }, code: (v) => { if (share.goodCode(v)) prefs.code = v; } };
-export function settings() { const { hover, clips: c, alerts, alertApps, alertSeen, ownCalendar, hideShare, receive, code, lights, home, claude, stay, look, lyrics: ly, verse, weather, city } = prefs; return { weather, city: city?.name ?? null, degrees: sky.unit(prefs), claude, stay, look, lyrics: ly, verse, home, hover, clips: c, alerts, alertApps, alertSeen, ownCalendar, hideShare, receive, code, lights, calendars: prefs.calendars.map((x) => x.name), muted: isWin && muted, access, mac: isMac }; }
+const SET = { hover: flag('hover'), clips: flag('clips'), hideShare: flag('hideShare'), lights: flag('lights'), claude: flag('claude'), lyrics: flag('lyrics'), weather: flag('weather'), leave: flag('leave'), room: flag('room'), brain: (v) => { if (['pc', 'claude', 'chatgpt'].includes(v)) prefs.brain = v; }, degrees: (v) => { if (['c', 'f'].includes(v)) { prefs.degrees = v; sky.forget(); } }, verse: flag('verse'), stay: (v) => { if (['always', 'auto'].includes(v)) prefs.stay = v; }, look: (v) => { if (['black', 'glass'].includes(v)) prefs.look = v; }, receive: flag('receive'), ownCalendar: flag('ownCalendar'), home: (v) => { if (['top', 'side'].includes(v)) prefs.home = v; }, alerts: (v) => { if (['off', 'phone', 'apps', 'all'].includes(v)) prefs.alerts = v; }, alertApps: (v) => { if (Array.isArray(v)) prefs.alertApps = v.map(String).slice(0, 30); }, code: (v) => { if (share.goodCode(v)) prefs.code = v; } };
+export function settings() { const { hover, clips: c, alerts, alertApps, alertSeen, ownCalendar, hideShare, receive, code, lights, home, claude, stay, look, lyrics: ly, verse, weather, city, leave, room, brain } = prefs; return { leave, room, brain, weather, city: city?.name ?? null, degrees: sky.unit(prefs), claude, stay, look, lyrics: ly, verse, home, hover, clips: c, alerts, alertApps, alertSeen, ownCalendar, hideShare, receive, code, lights, calendars: prefs.calendars.map((x) => x.name), muted: isWin && muted, access, mac: isMac }; }
 const noteFile = () => path.join(app.getPath('userData'), 'scratch.txt');
 /** The music app on this computer, for when nothing is playing. */
 const PLAYERS = [/^spotify$/i, /^apple music$/i, /^music$/i, /^youtube music$/i, /^(tidal|deezer|anghami|amazon music|itunes)$/i], player = async () => { const l = await host.installedApps().catch(() => []); for (const r of PLAYERS) { const a = l.find((x) => r.test(x.name)); if (a) return a; } return null; };
@@ -91,9 +101,13 @@ export const calls = {
   lyrics: () => (prefs.lyrics && song ? lyrics.find(song) : { off: true }),
   outputs: () => host.outputs().catch(() => []), 'use-output': (id) => host.useOutput(String(id)).then(() => true, () => false),
   today: () => today().catch(() => ({ has: true, errors: 1, events: [] })), batteries: () => host.batteries().catch((e) => { console.error('batteries', e.message); return []; }),
+  'cal-open': (who) => { if (!CAL[who]) return false; waiting = { who, until: Date.now() + 6e5 }; shell.openExternal(CAL[who][1]); return true; }, 'cal-stop': () => { waiting = null; return true; },
+  'cal-file': async () => { const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Calendar', extensions: ['ics'] }] }); return r.canceled ? null : addCal(r.filePaths[0]); },
   'add-calendar': async (l) => { const link = day.linkOf(l); if (!link) return { error: 'Paste a link that starts with https:// or webcal://' }; try { await day.check(link); } catch (e) { return { error: e instanceof Friendly ? e.message : 'That calendar could not be read. Check the link and your internet.' }; } prefs.calendars = [...prefs.calendars, { name: new URL(link).hostname.replace(/^(www|calendar|outlook)\./, ''), ...lock(link) }]; savePrefs(); day.forgetDay(); dayTick(); return { ok: true }; },
   'drop-calendar': (i) => { prefs.calendars = prefs.calendars.filter((_, n) => n !== i); savePrefs(); day.forgetDay(); dayTick(); return true; },
-  weather: () => sky.sky(prefs, savePrefs), 'set-city': async (n) => { try { const c = await sky.findCity(n); if (!c) return { error: 'No city by that name. Check the spelling.' }; prefs.city = c; prefs.weather = true; savePrefs(); sky.forget(); say('settings'); return { ok: true, name: c.name }; } catch { return { error: 'That needs the internet for a moment. Try again.' }; } },
+  weather: () => sky.sky({ __proto__: null, ...prefs, region: region() }, (c) => { if (c) prefs.city = c; savePrefs(); }), cities: (n) => sky.cities(n).catch(() => null),
+  'use-city': (c) => { if (!c || !Number.isFinite(+c.lat) || !Number.isFinite(+c.lon)) return false; prefs.city = { name: String(c.name).slice(0, 60), lat: +c.lat, lon: +c.lon, country: String(c.country ?? '').slice(0, 2) }; prefs.weather = true; savePrefs(); sky.forget(); say('settings'); return true; },
+  'find-me': async () => { if (!isWin) return { error: 'Type your city instead.' }; try { const r = JSON.parse(await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, 'host', 'where.ps1')])); if (r.no) return { error: 'Windows is not sharing your location. Turn it on under Privacy, Location, or type your city.' }; prefs.city = { name: 'My location', lat: r.lat, lon: r.lon, country: /^[A-Z]{2}$/.test(r.country) ? r.country : '' }; savePrefs(); sky.forget(); say('settings'); return { ok: true }; } catch { return { error: 'Your place could not be found. Type your city instead.' }; } }, 'set-city': async (n) => { try { const c = await sky.findCity(n); if (!c) return { error: 'No city by that name. Check the spelling.' }; prefs.city = c; prefs.weather = true; savePrefs(); sky.forget(); say('settings'); return { ok: true, name: c.name }; } catch { return { error: 'That needs the internet for a moment. Try again.' }; } },
   player: async () => { const a = await player(); return a && { name: a.name }; }, 'open-player': async () => { const a = await player(); if (a) host.openApp(a.id); return !!a; },
   join: (u) => { const j = day.joinOf(String(u)); if (j) shell.openExternal(j); return !!j; },
   shelf, 'shelf-add': (f) => { keep(f.map(String).filter((x) => fs.existsSync(x))); return shelf(); }, 'shelf-drop': (f) => { prefs.shelf = f ? prefs.shelf.filter((x) => x !== f) : []; savePrefs(); return shelf(); },

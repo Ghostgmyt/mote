@@ -13,12 +13,14 @@ void main(){
  float band=min(26.,min(h.x,h.y)),x=clamp(1.+d/band,0.,1.),bend=1.-sqrt(max(0.,1.-x*x));        // the slope of a rounded rim
  vec2 push=-n*bend*band*1.5;float blur=mix(9.,1.6,smoothstep(.35,1.,x)),lod=mix(2.6,.4,smoothstep(.35,1.,x));
  vec3 g=vec3(soft(c+push*.93,blur,lod).r,soft(c+push,blur,lod).g,soft(c+push*1.07,blur,lod).b);       // colours part slightly at the rim
- float y=dot(g,vec3(.2126,.7152,.0722));g=mix(vec3(y),g,1.35);g=mix(g*.92,vec3(.035,.037,.045),dark*(1.-.45*smoothstep(.55,1.,x)));
- vec2 L=normalize(vec2(-.55,-.83));float s=dot(n,L),rim=smoothstep(-1.6,-.2,d)*(1.-smoothstep(-.1,.6,d));
- g+=rim*(.12+.75*pow(max(s,0.),2.2)+.42*pow(max(-s,0.),3.));g+=pow(x,5.)*(.10*max(s,0.)+.05*max(-s,0.));g+=.035*smoothstep(h.y,-h.y,q.y);
+ float y=dot(g,vec3(.2126,.7152,.0722));g=max(mix(vec3(y),g,1.55),0.);
+ vec3 far=(tap(box.xy+h*vec2(.5,1.),7.)+tap(box.xy+h*vec2(1.5,1.),7.)+tap(box.xy+h*vec2(1.,.6),7.))/3.;float lum=dot(far,vec3(.2126,.7152,.0722)),veil=mix(dark-.12,dark+.24,smoothstep(.12,.8,lum));   // the brighter the page behind, the deeper the glass, so white words stay readable
+ g=mix(g,mix(vec3(.03,.032,.042),far*.16,.6),veil*(1.-.5*smoothstep(.5,1.,x)));
+ vec2 L=normalize(vec2(-.55,-.83));float s=dot(n,L),low=dot(n,vec2(.35,.94)),rim=smoothstep(-1.5,-.3,d)*(1.-smoothstep(-.1,.6,d));
+ g+=rim*smoothstep(-h.y*.9,h.y,q.y)*(.1+.3*pow(max(low,0.),3.)+.12*pow(abs(n.x),6.));g+=pow(x,4.)*(.13*max(low,0.)+.05*max(s,0.));g+=.05*exp(-pow((q.y+h.y-46.)/26.,2.))*.5;   // light gathers along the lower edge, as it does in a thick drop
  o=vec4(g,1.)*a*on;}`;
 const cv = document.createElement('canvas'); cv.id = 'glass'; cv.setAttribute('aria-hidden', 'true'); document.body.prepend(cv);
-let gl, u = {}, frame = null, stream, off = [0, 0], disp = [1, 1], fresh = false, last = '', idleT, starting = null, want = false, ok = false, shown = 0, onReady = () => {};
+let gl, u = {}, frame = null, stream, off = [0, 0], disp = [1, 1], fresh = false, last = '', idleT, starting = null, tired = 0, want = false, ok = false, shown = 0, onReady = () => {};
 function setup() {
   gl = cv.getContext('webgl2', { premultipliedAlpha: true, alpha: true, antialias: false, powerPreference: 'low-power' }); if (!gl) return false;
   const mk = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
@@ -32,11 +34,12 @@ export function still(img, o, s) { if (!gl && !setup()) return; off = o; disp = 
 /** Takes each new picture as it comes. When nothing on the screen changes, none come, and nothing is redrawn. */
 async function read(r, st) { for (;;) { const { value, done } = await r.read().catch(() => ({ done: true })); if (done || stream !== st) { value?.close(); return; } frame?.close(); frame = value; fresh = true; ok = true; onReady(); } }
 export async function start(ask) {
-  want = true; clearTimeout(idleT); idleT = null; if (stream || starting) return starting; starting = (async () => {
+  want = true; clearTimeout(idleT); idleT = null; if (stream || starting || Date.now() < tired) return starting;   // after a refusal it waits before asking again, or every move of the mouse would ask
+  starting = (async () => {
     try {
-      const s = await ask(); if (!s) return; ({ off, disp } = s); const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: s.id, maxFrameRate: 40, maxWidth: 3840, maxHeight: 2400 } } });
+      const s = await ask(); if (!s) { tired = Date.now() + 8000; return; } ({ off, disp } = s); const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: s.id, maxFrameRate: 30, maxWidth: 3840, maxHeight: 2400 } } });
       if (!want) { st.getTracks().forEach((t) => t.stop()); return; } stream = st; const track = st.getVideoTracks()[0]; track.onended = stop; read(new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader(), st);
-    } catch (e) { console.info('glass', e.name); } finally { starting = null; }
+    } catch (e) { tired = Date.now() + 8000; console.info('glass', e.name); } finally { starting = null; }
   })(); return starting;
 }
 export function stop() { want = false; clearTimeout(idleT); idleT = null; stream?.getTracks().forEach((t) => t.stop()); stream = null; frame?.close(); frame = null; ok = false; shown = 0; last = ''; if (gl) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } }
@@ -51,5 +54,5 @@ export function draw(x, y, w, h, r) {
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; gl.viewport(0, 0, W, H); }
   if (fresh && frame) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame); gl.generateMipmap(gl.TEXTURE_2D); } fresh = false;
   gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.floor((x - 2) * d), Math.floor(H - (y + h + 2) * d), Math.ceil((w + 4) * d), Math.ceil((h + 4) * d));
-  gl.uniform4f(u.box, x, y, w, h); gl.uniform2f(u.res, W, H); gl.uniform2f(u.off, ...off); gl.uniform2f(u.disp, ...disp); gl.uniform1f(u.rad, r); gl.uniform1f(u.dpr, d); gl.uniform1f(u.on, shown); gl.uniform1f(u.dark, 0.46); gl.drawArrays(gl.TRIANGLES, 0, 3); return shown;
+  gl.uniform4f(u.box, x, y, w, h); gl.uniform2f(u.res, W, H); gl.uniform2f(u.off, ...off); gl.uniform2f(u.disp, ...disp); gl.uniform1f(u.rad, r); gl.uniform1f(u.dpr, d); gl.uniform1f(u.on, shown); gl.uniform1f(u.dark, 0.5); gl.drawArrays(gl.TRIANGLES, 0, 3); return shown;
 }

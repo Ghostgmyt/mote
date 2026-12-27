@@ -30,8 +30,8 @@ function build() {
   p.day = tap('h-day', 'Today', () => ui.go('today')); p.strip = el('div', 'h-strip'); p.ev = el('div', 'h-ev'); p.add = el('button', 'h-link', 'Set a timer'); p.add.prepend(svg('plus')); p.add.onclick = (e) => { e.stopPropagation(); ui.timer(); }; p.day.append(p.strip, p.ev, p.add);
   // the weather
   p.sky = tap('h-sky', 'Weather', () => ui.go('settings', 'city')); p.city = el('small', 'cut'); p.deg = el('div', 'h-deg'); p.pic = el('i'); p.temp = el('b'); p.deg.append(p.pic, p.temp); p.word = el('span', 'cut'); p.range = el('small'); p.sky.append(p.city, p.deg, p.word, p.range);
-  // the mirror and the shelf
-  p.mirror = el('button', 'h-tile h-round'); p.mirror.append(svg('mirror'), el('span', '', 'Mirror')); p.mirror.onclick = () => ui.go('mirror'); p.shelf = el('button', 'h-tile'); p.box = el('i', 'h-box'); p.box.append(svg('tray')); p.count = el('span', '', 'Shelf'); p.shelf.append(p.box, p.count); p.shelf.onclick = () => ui.go('shelf');
+  // the mirror looks like a mirror, and the shelf shows what is on it
+  p.mirror = el('button', 'h-thing'); const gl = el('i', 'h-mir'); gl.append(el('i'), el('u')); p.mirror.append(gl, el('span', '', 'Mirror')); p.mirror.onclick = () => ui.go('mirror'); p.shelf = el('button', 'h-thing'); p.box = el('i', 'h-stack'); p.count = el('span', '', 'Shelf'); p.shelf.append(p.box, p.count); p.shelf.onclick = () => ui.go('shelf');
   const row = el('div', 'h-row'), rule = () => el('i', 'h-rule'); row.append(p.song, rule(), p.day, rule(), p.sky, p.mirror, p.shelf); p.row = row; return p;
 }
 function song() {
@@ -50,7 +50,7 @@ async function sky() {
   const p = parts, w = await api.call('weather').catch(() => null); if (!w || p !== parts) return; p.sky.hidden = !!w.off; p.sky.previousElementSibling.hidden = !!w.off; p.row.classList.toggle('nosky', !!w.off); if (w.off) return; const ok = w.temp != null, k = `${w.kind}${w.day}`; if (p.look !== k) { p.look = k; p.pic.replaceChildren(picture(w.kind ?? 'cloud', w.day ?? true)); }
   put(p.city, w.city ?? 'Weather'); put(p.temp, ok ? `${w.temp}°` : '–'); put(p.word, ok ? w.word : w.ask ? 'Choose a city' : 'No internet'); put(p.range, ok ? `${w.high}° / ${w.low}°` : ''); p.sky.title = 'Change the city';
 }
-async function shelf() { const p = parts, l = await api.call('shelf').catch(() => []); if (p !== parts || !l) return; const t = l.find((x) => x.thumb), k = `${l.length}|${t?.path}`; if (p.has === k) return; p.has = k; put(p.count, l.length ? `${l.length} on shelf` : 'Shelf'); p.box.classList.toggle('full', !!t); p.box.replaceChildren(t ? Object.assign(el('img', t.photo ? 'photo' : ''), { src: t.thumb, alt: '' }) : svg('tray')); }
+async function shelf() { const p = parts, l = await api.call('shelf').catch(() => []); if (p !== parts || !l) return; const k = l.map((x) => x.path).slice(0, 3).join('|') + l.length; if (p.has === k) return; p.has = k; put(p.count, l.length ? `${l.length} on shelf` : 'Shelf'); p.box.replaceChildren(...(l.length ? l.slice(0, 3).reverse().map((x) => { const c = el('u', x.photo ? 'photo' : ''); if (x.thumb) c.append(Object.assign(el('img'), { src: x.thumb, alt: '' })); return c; }) : [el('u', 'ghost'), el('u', 'ghost'), Object.assign(el('u', 'ghost'), { innerHTML: '' })])); if (!l.length) p.box.lastChild.append(svg('plus')); p.box.classList.toggle('none', !l.length); }
 const tick = () => { const s = now.song; if (s?.dur) parts.pro.firstChild.style.transform = `scaleX(${Math.min(1, posNow(s) / s.dur).toFixed(4)})`; day(); };
 /** Fills Home, or brings it up to date. */
 export function draw(node, news, how) {
@@ -62,8 +62,20 @@ export const fresh = () => { if (parts) { sky(); shelf(); } };
 export const rest = () => clearInterval(timer);
 
 // ---------- The mirror ----------
-/** The camera is on only while this is showing. */
+let lastCam = localStorage.getItem('cam'), flat = localStorage.getItem('flat') === '1';
+/** Cameras introduce themselves as "USB2.0 HD UVC WebCam". This says which one it is, and puts the computer's own first and made-up ones last. */
+const VIRTUAL = /virtual|obs|snap|manycam|nvidia broadcast|xsplit/i, PHONE = /droidcam|iriun|epoccam|camo|iphone|continuity|phone/i, camKind = (l) => (PHONE.test(l) ? 1 : VIRTUAL.test(l) ? 2 : 0);
+const camName = (l, n) => { const x = (l ?? '').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)\s*$/i, '').trim(); if (/droidcam|iriun|epoccam/i.test(x)) return 'Phone'; if (/obs/i.test(x)) return 'OBS'; if (/uvc|integrated|built-?in|facetime|^(usb2?\.?0? )?hd (web)?cam/i.test(x)) return 'Built-in'; return x.replace(/\b(web)?cam(era)?\b\s*$/i, '').trim() || `Camera ${n + 1}`; };
+const cams = async () => { const l = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput').sort((a, b) => camKind(a.label) - camKind(b.label)), names = l.map((d, n) => camName(d.label, n)); return l.map((d, n) => ({ id: d.deviceId, name: names.indexOf(names[n]) === n ? names[n] : `${names[n]} ${names.slice(0, n + 1).filter((x) => x === names[n]).length}` })); };
+/** The camera is on only while this is showing. With more than one camera, they stand at the bottom: press one to look through it. */
 export async function mirror(pane, off) {
-  const c = el('div', 'mirror'), v = el('video'), t = el('p', '', 'Turning the camera on'); v.muted = true; v.playsInline = true; c.append(v, t); pane.append(c); let s = null, left = false; off(() => { left = true; s?.getTracks().forEach((x) => x.stop()); v.srcObject = null; });
-  (async () => { try { if (!(await api.call('camera'))) throw Object.assign(new Error(), { name: 'NotAllowedError' }); s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' } }); if (left) return s.getTracks().forEach((x) => x.stop()); v.srcObject = s; await v.play(); c.classList.add('on'); } catch (e) { if (left) return; t.textContent = e.name === 'NotAllowedError' ? 'Mote may not use the camera. Allow it in your privacy settings.' : e.name === 'NotFoundError' ? 'No camera found.' : 'The camera is busy in another app.'; } })();
+  const c = el('div', 'mirror'), v = el('video'), t = el('p', '', 'Turning the camera on'), bar = el('div', 'cams'), glide = el('i', 'glide'); v.muted = true; v.playsInline = true; c.classList.toggle('flat', flat); const turn = round('flip', 'Flip it, the way others see you', () => { flat = !flat; localStorage.setItem('flat', flat ? '1' : '0'); c.classList.toggle('flat', flat); }, 'turn'); c.append(v, t, bar, turn); pane.append(c);
+  let s = null, left = false, seq = 0; const quiet = () => { s?.getTracks().forEach((x) => x.stop()); s = null; }; const id = () => s?.getVideoTracks()[0]?.getSettings().deviceId;
+  const names = async () => { const l = await cams(); if (left) return; bar.hidden = l.length < 2; const at = id(); bar.replaceChildren(glide, ...l.map((d) => { const b = el('button', d.id === at ? 'on' : '', d.name); b.onclick = () => { if (d.id !== id()) use(d.id); }; return b; })); requestAnimationFrame(() => { const b = bar.querySelector('.on'); if (b) { glide.style.width = `${b.offsetWidth}px`; glide.style.transform = `translateX(${b.offsetLeft}px)`; b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } }); };
+  async function use(want) {
+    const my = ++seq; c.classList.remove('on'); for (const b of bar.querySelectorAll('button')) b.classList.remove('on'); quiet();
+    try { if (!(await api.call('camera'))) throw Object.assign(new Error(), { name: 'NotAllowedError' }); const n = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, ...(want ? { deviceId: { exact: want } } : {}) } }); if (left || my !== seq) return n.getTracks().forEach((x) => x.stop()); s = n; v.srcObject = s; await v.play(); lastCam = id(); localStorage.setItem('cam', lastCam); c.classList.add('on'); names(); }
+    catch (e) { if (left || my !== seq) return; if (want && ['OverconstrainedError', 'NotFoundError'].includes(e.name)) return use(null); t.textContent = e.name === 'NotAllowedError' ? 'Mote may not use the camera. Allow it in your privacy settings.' : e.name === 'NotFoundError' ? 'No camera found.' : 'This camera is busy in another app.'; names(); }
+  }
+  const change = () => names(); navigator.mediaDevices.addEventListener('devicechange', change); off(() => { left = true; quiet(); v.srcObject = null; navigator.mediaDevices.removeEventListener('devicechange', change); }); use(lastCam ?? (await cams())[0]?.id);
 }

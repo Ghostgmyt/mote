@@ -19,6 +19,8 @@ export const isLinked = () => { try { return JSON.stringify(readSettings().hooks
 export function link(k) { key = k; writeSettings((s) => { const hooks = { ...(s.hooks ?? {}) }; for (const [e, timeout] of Object.entries(EVENTS)) hooks[e] = [...(Array.isArray(hooks[e]) ? hooks[e] : []), { hooks: [{ type: 'http', url: `http://127.0.0.1:${PORT}${MARK}${key}`, timeout }] }]; return { ...s, hooks }; }); }
 export const unlink = () => { if (isLinked()) writeSettings((s) => s); };
 
+/** Claude writes with marks for bold, lists and links. In one small card they are only noise. */
+export const unmark = (t) => String(t ?? '').replace(/```[\s\S]*?```/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '').replace(/^\s*\|?[-:| ]{3,}\|?\s*$/gm, '').replace(/(\*\*|__|~~|`)/g, '').replace(/(^|\s)[*_](\S[^*_]*)[*_](?=\s|[.,!?]|$)/g, '$1$2').replace(/\s*\|\s*/g, ' ');
 const short = (t, n = 160) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, n), base = (p) => path.basename(String(p ?? '').replace(/\\/g, '/'));
 export function step(name, i = {}) {
   switch (name) {
@@ -38,7 +40,7 @@ function heard(m, res) {
     case 'PreToolUse': if (s.state !== 'asking') Object.assign(s, { state: 'working', step: step(m.tool_name, m.tool_input) }); done(); return push();
     case 'PostToolUse': if (s.state === 'asking' && !asking.has(id)) s.state = 'working'; done(); return push();
     case 'Notification': done(); return;
-    case 'Stop': answer(id, null); Object.assign(s, { state: 'done', step: 'Finished', last: short(m.last_assistant_message, 600) }); done(); return push({ kind: 'done', id, name: s.name, text: short(m.last_assistant_message, 200) });
+    case 'Stop': answer(id, null); Object.assign(s, { state: 'done', step: 'Finished', last: short(unmark(m.last_assistant_message), 600) }); done(); return push({ kind: 'done', id, name: s.name, text: short(unmark(m.last_assistant_message), 200) });
     case 'SessionEnd': answer(id, null); sessions.delete(id); done(); return push();
     case 'PermissionRequest': {
       answer(id, null); const what = String(exact(m.tool_name, m.tool_input)).slice(0, 20000); Object.assign(s, { state: 'asking', tool: m.tool_name, what, step: step(m.tool_name, m.tool_input) });

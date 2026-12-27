@@ -1,8 +1,9 @@
 import { Spring, onFrame, wake, still } from './spring.js';
 import * as isle from './island.js';
 import { sendCard, printCard, attachCards } from './cards.js';
-import { PANES, attach, leave, onLeave, setTimers, posNow, ago } from './panes.js';
+import { PANES, calNews, attach, leave, onLeave, setTimers, posNow, ago } from './panes.js';
 import * as home1 from './home.js';
+import { mailPane, forget as forgetMail } from './mail.js';
 const api = window.mote, $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const svg = (s) => { const t = document.createElement('template'); t.innerHTML = s; return t.content.firstChild; };   // icons come from our own bundled set
@@ -44,35 +45,38 @@ function tell(text, ms = 3200, icon) { if (open) hide(); isle.peek([sym(icon ?? 
 let closedAt = 0;
 const TABS = [['home', 'Home', 'house'], ['ask', 'Ask', 'sparkles'], ['playing', 'Now Playing', 'play'], ['today', 'Today', 'calendar'], ['shelf', 'Shelf', 'tray'], ['send', 'Send', 'send'], ['clips', 'Copied', 'clipboard'], ['undo', 'Undo', 'undo'], ['claude', 'Claude', 'bot']];
 function drawTabs() {
-  const n = $('tabs'), want = TABS.filter(([id]) => id !== 'claude' || linked).map((t) => t[0]).join(); if (n.dataset.has !== want) { n.dataset.has = want; n.replaceChildren(...TABS.filter(([id]) => want.split(',').includes(id)).map(([id, name, ic]) => { const b = el('button', 'tab'); b.role = 'tab'; b.dataset.tab = id; b.title = name; b.setAttribute('aria-label', name); b.append(isle.svg(ic), el('span', '', name)); b.onclick = () => go2(id); return b; })); }
+  const n = $('tabs'), want = TABS.filter(([id]) => id !== 'claude' || linked).map((t) => t[0]).join(); if (n.dataset.has !== want) { n.dataset.has = want; n.replaceChildren(...TABS.filter(([id]) => want.split(',').includes(id)).map(([id, name, ic]) => { const b = el('button', 'tab'); b.role = 'tab'; b.dataset.tab = id; b.dataset.tip = name; b.setAttribute('aria-label', name); b.append(isle.svg(ic), el('span', '', name)); b.onclick = () => go2(id); return b; })); }
   for (const b of n.children) { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; } $('gear').classList.toggle('lit', tab === 'settings'); $('note').classList.toggle('lit', tab === 'note');
 }
 const showField = () => { $('field').hidden = !usesList() || (tab === 'ask' && ['busy', 'done'].includes(screenState)); };
 const usesList = () => tab === 'ask' || tab === 'clips';
+/** Work in progress, a result or a conversation in Ask is kept while another tab is looked at, or while Mote is closed. */
+let kept = null; const keeps = () => ['busy', 'done', 'chat'].includes(screenState);
 /** Switches tab. */
 function go2(id, arg) {
+  if (tab === 'ask') kept = keeps() ? viewBox.firstElementChild : null;
   const from = TABS.findIndex((t) => t[0] === tab), to = TABS.findIndex((t) => t[0] === id), dir = Math.sign(to - from); if (tab !== id) { leave(); if (usesList() || id === 'clips') { q.value = ''; } }
-  if (id !== 'ask') drill = null; tab = id; inner.dataset.tab = id; drawTabs(); mood(); const a = id === 'ask'; showField(); held.hidden = !a || !has(); viewBox.hidden = !usesList(); $('pane').hidden = usesList() || id === 'home'; $('home').hidden = id !== 'home'; paintHome(); hint(); if (id === 'home') { home1.fresh(); if (dir) anim($('home'), { opacity: 0, transform: `translateX(${dir * 14}px)` }, 300); isle.beat(); } else if (usesList()) { list = null; go(dir); if (!glance) q.focus({ preventScroll: true }); } else pane(arg, dir);
+  if (id !== 'ask') drill = null; tab = id; inner.dataset.tab = id; drawTabs(); mood(); const a = id === 'ask'; showField(); held.hidden = !a || !has(); viewBox.hidden = !usesList(); $('pane').hidden = usesList() || id === 'home'; $('home').hidden = id !== 'home'; paintHome(); hint(); if (id === 'home') { home1.fresh(); if (dir) anim($('home'), { opacity: 0, transform: `translateX(${dir * 14}px)` }, 300); isle.beat(); } else if (usesList()) { if (id === 'ask' && keeps() && kept) { if (viewBox.firstElementChild !== kept) viewBox.replaceChildren(kept); if (dir) anim(kept, { opacity: 0, transform: `translateX(${dir * 14}px)` }, 300); } else { list = null; go(dir); } if (!glance) q.focus({ preventScroll: true }); } else pane(arg, dir);
 }
 let paneSeq = 0;
-const mine = { claude: (p) => claudePane(p), send: (p) => sendPane(p), mirror: (p) => home1.mirror(p, onLeave) };
+const mine = { claude: (p) => claudePane(p), send: (p) => sendPane(p), mirror: (p) => home1.mirror(p, onLeave), mail: async (p) => { const off = await mailPane(p, { input, items, ui: { pin, run: (id, inp, opt) => quiet(id, inp, opt, () => {}), tab: (t, a) => go2(t, a), clear: () => { input = {}; items = []; hold(); go2('mail'); }, pick: async () => { const f = await api.call('pick'); if (f) { const was = tab; await give({ files: f }, { eat: false }); tab = was; go2('mail'); } }, sent: (t, flew) => { if (flew) isle.glow('#30d158'); reset(false); hide(); tell(t, 3600, flew ? 'check' : 'envelope'); } } }); onLeave(off); } };
 async function sendPane(p) { if (has() && input.files) return p.append(await sendCard(input, items)); p.append(await sendCard(null)); }
 async function pane(arg, dir = 0) {
   const my = ++paneSeq, t = tab, draft = el('div'), real = $('pane'); const make = mine[t] ?? PANES[t]; if (!make) return; leave();
   await make(draft, arg); await handsOff(); if (my !== paneSeq || tab !== t) return;   // another tab was chosen meanwhile
   const at = real.dataset.of === t ? real.querySelector('.sets')?.scrollTop : 0; real.dataset.of = t; real.replaceChildren(...draft.childNodes); const sets = real.querySelector('.sets');
-  if (sets) { if (at && !arg) sets.scrollTop = at; if (arg === 'pair') sets.scrollTop = 1e4; if (arg === 'calendar' || arg === 'city') { const l = sets.querySelector(arg === 'city' ? '.line.city' : '.line:not(.city)'); l?.scrollIntoView({ block: 'center' }); l?.focus(); l?.select?.(); } }
+  if (sets) { if (at && !arg) sets.scrollTop = at; if (arg === 'pair') sets.scrollTop = 1e4; if (['calendar', 'city', 'mail'].includes(arg)) { const l = sets.querySelector({ city: '.line.city', mail: '.mailset', calendar: '.calset' }[arg]); l?.scrollIntoView({ block: 'center' }); l?.focus(); l?.select?.(); } }
   if (t === 'note' && !glance) real.querySelector('textarea')?.focus(); if (dir) anim(real.firstElementChild, { opacity: 0, transform: `translateX(${dir * 14}px)` }, 300); isle.beat();
 }
-const redraw = () => whenUp(() => { if (open && !usesList() && tab !== 'home' && tab !== 'mirror') pane(); });
+const redraw = () => whenUp(() => { if (open && !usesList() && tab !== 'home' && tab !== 'mirror' && tab !== 'mail') pane(); });
 $('gear').onclick = () => go2(tab === 'settings' ? 'home' : 'settings'); $('note').onclick = () => go2(tab === 'note' ? 'home' : 'note');
 /** What to show first: whatever matters right now. */
-const best = () => (asks.length ? 'claude' : job || recording || (['busy', 'done'].includes(screenState) && Date.now() - closedAt < 90000) || has() ? 'ask' : 'home');
+const best = () => (asks.length ? 'claude' : job || recording || (['busy', 'done', 'chat'].includes(screenState) && Date.now() - closedAt < 90000) || has() ? 'ask' : 'home');
 function show(fresh = true, { on, focus = true } = {}) {
-  if (open) { if (on) go2(on); if (focus) pin(); return; } open = true; if (!used) $('pane').replaceChildren(); used = true; unfake?.(); glance = !focus; panel.style.opacity = ''; near = {};
-  const keep = job || (['busy', 'done'].includes(screenState) && Date.now() - closedAt < 90000);
+  if (open) { if (on) go2(on); if (focus) pin(); return; } open = true; been = false; clearTimeout(leaveT); leaveT = null; if (!used) $('pane').replaceChildren(); used = true; unfake?.(); glance = !focus; panel.style.opacity = ''; near = {};
+  const keep = job || (['busy', 'done', 'chat'].includes(screenState) && Date.now() - closedAt < 90000);
   inner.inert = false; api.send('raise'); if (!keep && fresh) reset(false); isle.go('open');
-  const next = on ?? best(); tab = ''; go2(keep && !on ? 'ask' : next); if (keep && !on) $('view').hidden = false; if (focus) { api.send('open', true); if (usesList()) q.focus({ preventScroll: true }); } battery(); wall();
+  const next = on ?? best(); if (tab === 'ask') kept = keeps() ? viewBox.firstElementChild : null; tab = ''; go2(keep && !on ? 'ask' : next); if (keep && !on) $('view').hidden = false; if (focus) { api.send('open', true); if (usesList()) q.focus({ preventScroll: true }); } battery(); wall();
 }
 /** A click means it should stay until the person clicks away. */
 function pin() { if (!open || !glance) return; glance = false; api.send('open', true); if (usesList()) q.focus({ preventScroll: true }); }
@@ -98,7 +102,7 @@ function hold() {
   }
   hint();
 }
-const hint = () => { if (tab === 'clips') { q.placeholder = 'Search what you copied'; $('back').hidden = true; return; } q.placeholder = drill ? drill.ask ?? 'Choose one' : has() ? 'What should I do with it?' : 'Ask or type anything'; $('back').hidden = !drill && screenState === 'list'; };
+const hint = () => { if (tab === 'clips') { q.placeholder = 'Search what you copied'; $('back').hidden = true; return; } q.placeholder = screenState === 'chat' ? 'Ask anything else' : drill ? drill.ask ?? 'Choose one' : has() ? 'What should I do with it?' : 'Ask or type anything'; $('back').hidden = !drill && screenState === 'list'; };
 async function give(next, { eat = true } = {}) {
   if (next.files) { items = await api.call('describe', next.files); if (!items.length) return tell('That could not be picked up.'); next.files = items.map((i) => i.path); } else items = [];
   input = next; drill = null; q.value = ''; screenState = 'list'; if (eat) if (!open) show(false, { on: 'ask' }); else { pin(); if (tab !== 'ask') go2('ask'); } hold(); await go(); q.focus();
@@ -111,7 +115,7 @@ function swap(node, dir = 0) { showField(); viewBox.replaceChildren(node); bar =
 async function go(dir = 0) {
   if (drill?.card) drill = null;
   if (tab === 'clips') return clipList(dir);
-  if (['busy', 'done'].includes(screenState) && job) return;
+  if (['busy', 'done', 'chat'].includes(screenState) && job) return; if (screenState === 'chat' && chat?.box.isConnected && !dir) return;
   const my = ++seq; screenState = 'list'; let r;
   if (drill) { const t = q.value.trim().toLowerCase(); r = { rows: (drill.options ?? []).map((o, i) => ({ id: `o${i}`, title: o, pick: i })).filter((o) => !t || o.title.toLowerCase().includes(t)) }; if (drill.ask && t) r.rows.unshift({ id: 'typed', title: q.value.trim(), typed: true, hint: 'Use this' }); }
   else r = await api.call('suggest', { input, q: q.value });
@@ -172,10 +176,11 @@ async function choose(r, key) {
   return r.tool ? tool(r) : start(r, r.free ? r.typed ?? r.title : undefined);
 }
 /** Send and Print show a card of their own instead of a list. */
-async function card(id) { if (id === 'send') { drill = null; return go2('send'); } const my = ++seq; drill = { id, title: id, card: true }; const c = await (id === 'send' ? sendCard : printCard)(input); if (my !== seq && !drill?.card) return; list = null; rows = []; swap(c, 1); $('field').hidden = true; $('back').hidden = false; }
+async function card(id) { if (id === 'send' || id === 'mail') { drill = null; return go2(id); } const my = ++seq; drill = { id, title: id, card: true }; const c = await (id === 'send' ? sendCard : printCard)(input); if (my !== seq && !drill?.card) return; list = null; rows = []; swap(c, 1); $('field').hidden = true; $('back').hidden = false; }
 const hooks = new Map();
 async function quiet(id, inp, opt, onP) { const my = (job = Date.now() + Math.random()); hooks.set(my, onP); isle.live.job = { p: 0.05 }; try { return await api.call('run', { job: my, id, input: inp, opt }); } finally { hooks.delete(my); if (job === my) { job = null; isle.live.job = null; isle.refresh(); } } }
 async function tool(r) {
+  if (r.id === 'mail') { drill = null; return go2('mail'); }
   if (['snip', 'colour'].includes(r.id)) { if (open) hide(); }
   const x = await api.call('tool', { id: r.id, opt: r.opt }); deliver(x, r.title);
 }
@@ -194,7 +199,23 @@ function working0(title, note, stop = () => {}) {
   const b = el('div', 'busy'), top = el('div', 'top'), w = el('div', 'txt'), nt = el('small', '', note), track = el('div', 'bar'), i = el('i'), x = btn('Stop', () => {}); let done = false; const end = (e) => { if (e.button || done) return; done = true; x.disabled = true; stop(); };
   x.classList.add('halt'); x.prepend(isle.svg('stop')); x.onpointerdown = end; x.onclick = end; nt.setAttribute('role', 'status'); track.append(i); w.append(el('p', '', title), nt); top.append(w, x); b.append(top, track); return { b, i, nt };
 }
+let chat = null;   // the conversation that is going on: what was said, and where it is shown
+const BRAIN = { pc: 'This computer', claude: 'Claude', chatgpt: 'ChatGPT' }; let brains = [];
+api.call('brains').then((l) => { brains = l ?? []; }).catch(() => {});
+/** Asks, and shows the answer as it is written. The box stays, so the next question is just typed. */
+async function talk(text) {
+  text = text.trim(); if (!text || job) return; q.value = ''; clearTimeout(typeT); seq++; drill = null; list = null; rows = []; const first = !chat || screenState !== 'chat' || !chat.box.isConnected;
+  if (first) { const box = el('div', 'chat'), foot = el('div', 'c-f'), who = el('button', 'btn soft from'), fresh = btn('New chat', () => { chat = null; screenState = 'list'; q.value = ''; go(-1); q.focus(); }, false); fresh.classList.add('soft'); chat = { past: chat?.past ?? [], box, log: el('div', 'c-l'), who }; for (const m of chat.past) bubble(m.role, m.content); chat.log.onscroll = () => chat?.log.classList.toggle('over', chat.log.scrollTop > 4); const name = () => who.replaceChildren(document.createTextNode(BRAIN[prefs.brain] ?? BRAIN.pc), ...(brains.length ? [isle.svg('chevron-down')] : [])); name(); who.dataset.tip = brains.length ? 'Who answers' : 'Private, nothing leaves it'; who.onclick = async () => { const l = ['pc', ...brains]; prefs = { ...prefs, brain: l[(l.indexOf(prefs.brain) + 1) % l.length] }; name(); await api.call('set', { k: 'brain', v: prefs.brain }); }; foot.append(who, el('span', 'grow'), fresh); box.append(chat.log, foot); }
+  screenState = 'chat'; if (first) { showField(); viewBox.replaceChildren(chat.box); anim(chat.box, { opacity: 0, transform: 'translateY(6px)' }, 260); } hint(); bubble('user', text); const t = bubble('assistant', ''), my = (job = Date.now() + Math.random()), C = chat; t.classList.add('wait'); isle.live.job = { p: 0.05 };
+  const L = lastBusy = { my, nt: el('small'), b: C.box, t, sc: C.log, want: '', chat: true }; stopNow = () => { if (job !== my) return; api.send('stop', my); end(L.want ? {} : { stopped: true }); }; field('stop'); q.focus();
+  const end = (r) => { if (job !== my) return; job = null; isle.live.job = null; isle.refresh(); field(''); t.classList.remove('wait'); if (r.error || r.stopped) { t.classList.add('off'); L.want = ''; lastBusy = null; t.textContent = r.error ?? 'Stopped.'; C.log.scrollTop = 1e6; return; } if (r.text) L.want = r.text; if (!L.on) { L.on = true; flow(L); } L.done = true; C.past.push({ role: 'user', content: text }, { role: 'assistant', content: L.want }); C.past = C.past.slice(-20); const cp = clipBtn('copy', 'Copy', () => { api.send('copy', L.want); cp.replaceChildren(isle.svg('check')); setTimeout(() => cp.replaceChildren(isle.svg('copy')), 1200); }); t.parentNode.append(cp); if (!open) tell('Your answer is here', 5000, 'sparkles'); };
+  end(await api.call('run', { job: my, id: 'answer', input: {}, opt: { q: text, past: C.past, who: brains.includes(prefs.brain) ? prefs.brain : 'pc' } }));
+}
+function bubble(role, text) { const r = el('div', `say ${role === 'user' ? 'me' : 'it'}`), b = el('p'); b.dir = 'auto'; b.append(document.createTextNode(text)); r.append(b); chat.log.append(r); chat.log.scrollTop = 1e6; return b; }
+/** While it is answering, the box shows a Stop. */
+function field(mode) { let s = $('field').querySelector('.halt'); if (mode === 'stop') { if (!s) { s = btn('', () => {}); s.classList.add('halt', 'small'); s.append(isle.svg('stop'), document.createTextNode('Stop')); s.onpointerdown = (e) => { if (!e.button) { e.preventDefault(); stopNow?.(); } }; s.onclick = () => stopNow?.(); $('field').append(s); } } else s?.remove(); }
 async function start(a, opt) {
+  if (a.id === 'answer') return talk(opt); if (/^ask-/.test(a.id) && !has() && brains.includes(a.id.slice(4))) { prefs = { ...prefs, brain: a.id.slice(4) }; api.call('set', { k: 'brain', v: prefs.brain }); return talk(opt); }
   const my = (job = Date.now() + Math.random()), title = a.free ? 'On it' : a.title; seq++; drill = null; screenState = 'busy'; q.value = '';
   const { b, nt } = working(title, a.ai || a.free ? 'Reading it, on this computer' : '', () => { if (job !== my) return; api.send('stop', my); job = null; isle.live.job = null; isle.refresh(); screenState = 'list'; go(-1); }); lastBusy = { my, nt, b }; isle.live.job = { p: 0.05 };
   const r = await api.call('run', { job: my, id: a.id, input, opt }); if (job !== my) return; job = null; isle.live.job = null; isle.refresh();
@@ -234,8 +255,8 @@ function finish(r, title) {
 }
 
 // ---------- Typing and keys ----------
-let typeT; q.oninput = () => { clearTimeout(typeT); typeT = setTimeout(() => go(), drill ? 0 : 35); };
-function back() { if (tab === 'mirror' || tab === 'settings' || tab === 'note') return go2('home'); if (tab !== 'ask') return tab === 'clips' && q.value ? (q.value = '', go()) : hide(); if (job) return hide(); if (drill || screenState !== 'list') { drill = null; q.value = ''; return go(-1); } if (q.value) { q.value = ''; return go(); } if (has()) return reset(); hide(); }
+let typeT, woke = 0; q.oninput = () => { if (tab === 'ask' && !has() && q.value && (prefs.brain ?? 'pc') === 'pc' && Date.now() - woke > 6e5) { woke = Date.now(); api.call('warm', 0); } if (screenState === 'chat') return; clearTimeout(typeT); typeT = setTimeout(() => go(), drill ? 0 : 35); };
+function back() { if (tab === 'mail') return go2(has() ? 'ask' : 'home'); if (tab === 'mirror' || tab === 'settings' || tab === 'note') return go2('home'); if (tab !== 'ask') return tab === 'clips' && q.value ? (q.value = '', go()) : hide(); if (screenState === 'chat') { if (job) { stopNow?.(); return; } if (q.value) { q.value = ''; return; } screenState = 'list'; return go(-1); } if (job) return hide(); if (drill || screenState !== 'list') { drill = null; q.value = ''; return go(-1); } if (q.value) { q.value = ''; return go(); } if (has()) return reset(); hide(); }
 $('back').onclick = () => { back(); q.focus(); };
 addEventListener('keydown', async (e) => {
   if (!open) return;
@@ -244,7 +265,7 @@ addEventListener('keydown', async (e) => {
   else if (e.key === 'Tab' && e.ctrlKey) { e.preventDefault(); const l = [...$('tabs').children].map((b) => b.dataset.tab), i = l.indexOf(tab); go2(l[(i + (e.shiftKey ? l.length - 1 : 1)) % l.length]); }
   else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && document.activeElement?.classList.contains('tab')) { const b = [...$('tabs').children], i = b.indexOf(document.activeElement), n = b[(i + (e.key === 'ArrowRight' ? 1 : b.length - 1)) % b.length]; go2(n.dataset.tab); n.focus(); }
   else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (list) { e.preventDefault(); aim(index + (e.key === 'ArrowDown' ? 1 : -1)); } }
-  else if (e.key === 'Enter' && document.activeElement === q) { e.preventDefault(); clearTimeout(typeT); if (screenState !== 'list') return; await go(); const c = viewBox.querySelector('.answer .btn'); c && index < 0 ? c.click() : rows.length && (q.value || drill || has() || near) ? choose(rows[index], true) : 0; }
+  else if (e.key === 'Enter' && document.activeElement === q) { e.preventDefault(); clearTimeout(typeT); if (tab === 'ask' && screenState === 'chat') return talk(q.value); if (screenState !== 'list') return; await go(); const c = viewBox.querySelector('.answer .btn'); c && index < 0 ? c.click() : rows.length && (q.value || drill || has() || near) ? choose(rows[index], true) : 0; }
   else if (e.key === 'Backspace' && document.activeElement === q && !q.value && (drill || has())) { e.preventDefault(); back(); }
 });
 addEventListener('paste', (e) => { if (e.target !== q || tab !== 'ask') return; const f = [...e.clipboardData.files], t = e.clipboardData.getData('text'); if (f.length || t.includes('\n') || t.length > 140 || /^https?:\/\/\S+$/.test(t.trim())) { e.preventDefault(); tool({ id: 'clip', title: 'Copied' }); } });
@@ -290,13 +311,19 @@ const place = (p) => {
 api.on('place', (p) => { if (live) place(p); });
 // Resting the pointer at the very top opens the island. Passing by, or clicking a tab there, does not.
 let dwellT, dwellAt = null, spent = false, leaveT;
+/** Somebody is in the middle of something: typing, reading a result, choosing. Then it waits, also when the pointer is elsewhere. */
+let been = false, keyAt = 0; addEventListener('keydown', () => { keyAt = Date.now(); }, true);
+const occupied = () => down || Date.now() - keyAt < 4000 || (q.value.trim() && usesList()) || !!drill || (tab === 'ask' && ['busy', 'done', 'chat'].includes(screenState)) || tab === 'mirror' || tab === 'mail' || (['settings', 'note'].includes(tab) && Date.now() - keyAt < 15000) || !!document.activeElement?.closest?.('#pane input, #pane textarea');
 const inside = (p, m = 0) => { const b = isle.box(); return p.x > b.x - m && p.x < b.x + b.w + m && p.y > b.y - m && p.y < b.y + b.h + m; };
 const mid = () => { const b = isle.box(); return b.y + b.h / 2; }, edge = (p) => (top_() ? p.y <= (gripped() ? 8 : 1) && Math.abs(p.x - isle.TOP_W / 2) < 250 : (isle.live.at === 'right' ? p.x >= isle.SIDE_W - 2 : p.x <= 1) && Math.abs(p.y - mid()) < 60);
 function hover(p) {
   const mode = isle.now(), over = mode !== 'tucked' && inside(p), at = edge(p); isle.setOver(over);
   if (!open && (top_() ? p.y < 130 && Math.abs(p.x - isle.TOP_W / 2) < 400 : Math.abs(p.y - mid()) < 220)) isle.expect();
   if (!top_()) { const n = (isle.live.at === 'right' ? isle.SIDE_W - p.x : p.x) < 110 && Math.abs(p.y - mid()) < 130; if (n !== isle.live.near) { isle.live.near = n; if (!open) isle.refresh(); } }
-  if (open) { clearTimeout(dwellT); if (!glance || feeding || inside(p, 18)) { clearTimeout(leaveT); leaveT = null; } else if (!leaveT) leaveT = setTimeout(() => { leaveT = null; if (glance && !feeding && !job) hide(); }, 340); return; }
+  if (open) {
+    clearTimeout(dwellT); if (inside(p, 18)) { been = true; clearTimeout(leaveT); leaveT = null; return; } if (feeding || own || leaveT || (!glance && (!been || prefs.leave === false))) return;
+    const go = () => { leaveT = null; if (!open || feeding || own) return; if (glance ? job : occupied()) { if (!glance) leaveT = setTimeout(go, 900); return; } hide(); }; leaveT = setTimeout(go, glance ? 340 : 1100); return;
+  }
   const can = prefs.hover !== false && isle.live.cover !== 2 && !feeding && (over ? mode !== 'peek' : at); if (!over && !at) spent = false;
   if (!can || spent) { clearTimeout(dwellT); dwellAt = null; return; }
   // No hand is ever quite still, so small movements along the edge still count as resting.
@@ -309,15 +336,15 @@ api.on('blur', () => { if (!feeding && !own) hide(); });
 api.on('toggle', (on) => { const t = typeof on === 'string' ? on : null; open && !glance && (!t || t === tab) ? hide() : show(true, { on: t ?? best() }); });
 api.on('deliver', (r) => deliver(r));
 api.on('progress', (m) => { const f = hooks.get(m.job); if (f) { if (m.p != null) { f(m.p); if (isle.live.job) { isle.live.job.p = m.p; isle.tick(); } } return; } if (lastBusy?.my !== m.job) return; if (m.p != null) { barX.go(Math.max(barX.to, m.p)); if (isle.live.job) { isle.live.job.p = m.p; isle.tick(); } } if (m.note) lastBusy.nt.textContent = m.note; });
-api.on('partial', (m) => { if (lastBusy?.my !== m.job) return; lastBusy.want = m.text; if (!lastBusy.t) { const t = lastBusy.t = page(input.text?.length); lastBusy.b.querySelector('.bar').replaceWith(t); lastBusy.nt.textContent = 'Writing'; flow(lastBusy); } });
+api.on('partial', (m) => { if (lastBusy?.my !== m.job) return; lastBusy.want = m.text; if (lastBusy.chat) { lastBusy.t.classList.remove('wait'); if (!lastBusy.on) { lastBusy.on = true; flow(lastBusy); } return; } if (!lastBusy.t) { const t = lastBusy.t = page(input.text?.length); lastBusy.b.querySelector('.bar').replaceWith(t); lastBusy.nt.textContent = 'Writing'; flow(lastBusy); } });
 /** The page that is being written. It gets its full height at once, so the island grows a single time and not with every line. */
 function page(n = 400) { const t = el('div', 'text'); t.dir = 'auto'; t.style.height = `${23 + 19.5 * Math.min(7, Math.max(2, Math.ceil(n / 88) + 1))}px`; t.append(''); return t; }
 /** Words arrive in bursts. They are let out evenly, a little every frame, and the page glides along instead of jumping a line. */
 function flow(L) {
-  let n = 0, was = ''; const t = L.t, node = t.firstChild, step = () => {
-    if (lastBusy !== L || !t.isConnected) return; if (!L.want.startsWith(was)) n = 0; const left = L.want.length - n;
+  let n = 0, was = ''; const t = L.t, sc = L.sc ?? t, node = t.firstChild, step = () => {
+    if ((lastBusy !== L && !L.done) || !t.isConnected) return; if (!L.want.startsWith(was)) n = 0; const left = L.want.length - n;
     if (left > 0) { n += still.matches ? left : Math.max(1, Math.ceil(left * 0.09)); if (/[\uD800-\uDBFF]/.test(L.want[n - 1])) n++; was = L.want.slice(0, n); node.data = was; }
-    const end = t.scrollHeight - t.clientHeight, d = end - t.scrollTop; if (d > 0.5) t.scrollTop = still.matches ? end : t.scrollTop + Math.max(1, d * 0.14); requestAnimationFrame(step);
+    const end = sc.scrollHeight - sc.clientHeight, d = end - sc.scrollTop; if (d > 0.5) sc.scrollTop = still.matches ? end : sc.scrollTop + Math.max(1, d * 0.14); if (L.done && n >= L.want.length && d <= 0.5) return; requestAnimationFrame(step);
   }; step();
 }
 api.on('recording', (on) => { recording = on; isle.live.recording = on ? Date.now() : null; isle.refresh(); clock(); });
@@ -352,6 +379,7 @@ let verse = { song: null, lines: null }, verseT; const verseTick = async () => {
   if (verse.song !== s.song) { verse = { song: s.song, lines: null }; const r = await api.call('lyrics'); if (verse.song === s.song) verse.lines = r.lines ?? null; } if (!verse.lines) { if (isle.live.verse != null) isle.sing(null); return; } const t = posNow(s) + 0.2, l = verse.lines.findLast((x) => x.t <= t); if (l && t - l.t > 12 && !l.text) return isle.sing(''); isle.sing(l?.text ?? '');
 }; const verseRun = () => { clearInterval(verseT); verseTick(); if (prefs.verse && isle.live.song?.playing) verseT = setInterval(verseTick, 200); };
 api.on('settings', async () => { const s = prefs = await api.call('settings'); wear(s); verseRun(); isle.refresh(); if (linked !== s.claude) { linked = s.claude; drawTabs(); } if (tab === 'settings') redraw(); if (open && tab === 'home') home1.fresh(); });
+api.on('calendar', (r) => { if (r.ok && !open) { isle.peek([sym('calendar'), words(`${r.name} is linked`, r.next ? `Next: ${r.next}` : 'Nothing in the next two days')], { ms: 6000, width: 400, urgent: true, click: () => show(true, { on: 'today' }) }); } calNews(r); if (tab === 'settings') redraw(); });
 api.on('update', () => { if (tab === 'settings') redraw(); });
 api.on('power', async (on) => { if (!prefs.lights || isle.live.cover === 2) return; const b = await navigator.getBattery?.().catch(() => null); if (on) isle.glow('#30d158'); if (!open) isle.peek([sym(on ? 'zap' : 'battery-medium'), words(on ? 'Charging' : 'On battery', b ? `${Math.round(b.level * 100)}%` : '')], { ms: 2600, width: 230 }); });
 
@@ -360,8 +388,8 @@ let asks = [], runs = [];
 const reply = (id, yes) => { api.call('claude-answer', { id, yes }); isle.endPeek(); };
 function askCard(a) { const c = el('div', 'card askc amber'), h = el('div', 'who'), w = el('div', 'cmd', a.what), b = el('div', 'acts'); h.append(el('i', 'dot'), el('b', '', a.name), el('span', '', `needs permission, ${a.tool}`)); w.tabIndex = 0; b.append(btn('Deny', () => reply(a.id, false)), btn('Allow', () => reply(a.id, true), true), btn('Decide in Claude', () => reply(a.id, null))); c.append(h, w, b); return c; }
 async function claudePane(p) {
-  const l = runs = await api.call('claude-list'), g = el('div'); for (const s of l) { if (s.state === 'asking') g.append(askCard(s)); else { const r = el('div', `card runc${s.state === 'done' ? ' green' : ''}`), h = el('div', 'who'), t = el('p', '', s.state === 'done' ? s.last || 'Finished' : s.step); t.dir = 'auto'; h.append(el('i', 'dot'), el('b', '', s.name), el('span', '', s.state === 'done' ? 'Claude Code finished' : 'Claude Code'), el('small', '', s.state === 'done' ? ago(s.at) : 'Working')); r.append(h, t); g.append(r); } }
-  if (!l.length) { const b = el('div', 'blank'); b.append(el('b', '', 'Claude Code is quiet'), document.createTextNode('Start something in Claude Code and its progress shows up here.')); g.append(b); } p.replaceChildren(g);
+  const l = runs = await api.call('claude-list'), g = el('div'); for (const s of l) { if (s.state === 'asking') g.append(askCard(s)); else { const r = el('div', `card runc${s.state === 'done' ? ' green' : ''}`), h = el('div', 'who'), t = el('p', '', s.state === 'done' ? s.last || 'Finished' : s.step); t.dir = 'auto'; h.append(el('i', `dot${s.state === 'done' ? '' : ' live'}`), el('b', 'cut', s.name), el('small', '', s.state === 'done' ? `Finished ${ago(s.at)}` : 'Working')); r.append(h, t); g.append(r); } }
+  if (!l.length) { const b = el('div', 'blank'); b.append(el('b', '', 'Claude Code is quiet'), document.createTextNode('Start something in Claude Code and its progress shows up here.')); g.append(b); } g.className = 'runs'; p.replaceChildren(g);
 }
 const mood = () => { const st = asks.length ? 'ask' : tab === 'playing' && isle.live.song ? 'song' : ''; document.body.dataset.mood = st; };
 api.on('claude', ({ list: l, event: e }) => {
@@ -397,3 +425,9 @@ if (!open && tab !== 'home') go2('home');
 panel.style.opacity = '';
 if (hi.fresh) setTimeout(() => { if (!open) tell(`Mote is now ${hi.fresh}`, 4000, 'sparkles'); }, 1200);
 if (!hi.met) setTimeout(() => { if (!open) tell(top_() ? 'I live up here. Rest your pointer on this edge.' : 'I live on this edge. Rest your pointer here.', 7000, 'sparkles'); }, 900);
+
+// ---------- Little names ----------
+// The computer's own yellow or grey labels do not belong here. A name appears in the island's own style, after a moment, and never over what you are about to press.
+{ const tip = el('div', 'tip'); tip.setAttribute('aria-hidden', 'true'); $('panel').append(tip); let t = 0, on = null; const off = () => { clearTimeout(t); on = null; tip.classList.remove('on'); };
+  addEventListener('pointerover', (e) => { const x = e.target.closest?.('[data-tip],[title]'); if (x === on) return; off(); if (!x) return; if (x.title) { x.dataset.tip = x.title; x.removeAttribute('title'); } if (x.getAttribute('aria-selected') === 'true' || !x.dataset.tip || x.textContent.trim() === x.dataset.tip) return; on = x; t = setTimeout(() => { if (!on?.isConnected || !open) return; tip.textContent = on.dataset.tip.split('\n')[0]; const b = on.getBoundingClientRect(), p = $('panel').getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, below = b.bottom - p.top + 6 + h < p.height - 6; tip.style.transform = `translate(${Math.round(Math.max(8, Math.min(p.width - w - 8, b.left - p.left + b.width / 2 - w / 2)))}px,${Math.round(below ? b.bottom - p.top + 6 : b.top - p.top - h - 6)}px)`; tip.classList.add('on'); }, 520); });
+  addEventListener('pointerdown', off, true); addEventListener('pointerleave', off); document.documentElement.addEventListener('pointerleave', off); isle.listenMode((m) => { if (m === 'open' || m === 'zones') isle.setOver(true); else off(); }); }

@@ -1,0 +1,26 @@
+// Writing an email in the island: who and what on the left, the words on the right.
+import { svg } from './island.js'; import { el, btn, round } from './panes.js';
+const api = window.mote; let draft = { to: '', subject: '', text: '' }, way = null;
+/** Keeps what was typed when the island goes away, so nothing has to be written twice. */
+export const forget = () => { draft = { to: '', subject: '', text: '' }; };
+export async function mailPane(p, { input, items, ui, start }) {
+  const w = await api.call('mail-ways') ?? { ways: [], recent: [] }, c = el('div', 'mail'), left = el('div', 'm-l'), right = el('div', 'm-r'), note = el('p', 'hint'); way = w.ways.find((x) => x.id === way)?.id ?? w.ways[0]?.id;
+  if (!draft.text && input.text) draft.text = input.text; if (!draft.text && input.url) draft.text = input.url;
+  const field = (name, k, type = 'text') => { const r = el('label', 'm-f'), i = el('input'); i.type = type; i.value = draft[k]; i.setAttribute('aria-label', name); i.autocomplete = 'off'; i.spellcheck = k !== 'to'; i.dir = 'auto'; i.oninput = () => { draft[k] = i.value; paint(); }; i.onfocus = () => ui.pin(); r.append(el('span', '', name), i); return [r, i]; };
+  const [toRow, to] = field('To', 'to'), [subRow, sub] = field('Subject', 'subject'), chips = el('div', 'm-c'), files = el('div', 'm-a'); left.append(toRow, chips, subRow, files);
+  const body = el('textarea'); body.value = draft.text; body.placeholder = 'Write your message, or a few notes and let Mote write it.'; body.dir = 'auto'; body.setAttribute('aria-label', 'Message'); body.oninput = () => { draft.text = body.value; paint(); }; body.onfocus = () => ui.pin();
+  const last = () => draft.to.split(/[\s,;]+/).pop().toLowerCase(), paint = () => {
+    const have = draft.to.toLowerCase(), l = w.recent.filter((a) => !have.includes(a.toLowerCase()) && (!last() || last().includes('@') && /\.\w{2,}$/.test(last()) || a.toLowerCase().includes(last()))).slice(0, 3); chips.replaceChildren(...l.map((a) => { const b = el('button', 'chip', a); b.onclick = () => { const k = draft.to.split(/[\s,;]+/); if (last() && !/@.+\./.test(last())) k.pop(); draft.to = to.value = [...k.filter(Boolean), a].join(', '); paint(); (draft.subject ? body : sub).focus(); }; return b; })); chips.hidden = !l.length;
+    help.hidden = draft.text.trim().length < 6; go.disabled = way === 'direct' && !/@.+\../.test(draft.to);
+  };
+  const n = items.length; if (n) { const a = el('span', 'chip file'); if (items[0].thumb) a.append(Object.assign(el('img'), { src: items[0].thumb, alt: '' })); else a.append(svg('clip')); a.append(el('span', 'cut', n > 1 ? `${n} files` : items[0].name)); const x = round('x', 'Take it off', () => { ui.clear(); }); a.append(x); files.append(a); } else { const b = btn('Add a file', () => ui.pick(), 'soft'); b.prepend(svg('clip')); files.append(b); }
+  const help = btn('Write it for me', async () => { help.disabled = true; help.textContent = 'Writing'; note.textContent = ''; const r = await ui.run('mail-draft', {}, draft.text); help.disabled = false; help.replaceChildren(svg('wand-sparkles'), document.createTextNode('Write it for me')); if (r?.draft) { draft.text = body.value = r.draft.message; if (!draft.subject) draft.subject = sub.value = r.draft.subject; paint(); } else if (r?.error) note.textContent = r.error; }, 'soft'); help.prepend(svg('wand-sparkles'));
+  // where it goes out from
+  const pick = el('button', 'btn soft from'), name = () => { const x = w.ways.find((y) => y.id === way); pick.replaceChildren(document.createTextNode(way === 'direct' ? x.sub : `In ${x?.title ?? 'my mail app'}`), svg('chevron-down')); go.replaceChildren(svg('send'), document.createTextNode(way === 'direct' ? 'Send' : 'Open to send')); }; pick.dataset.tip = 'Send it with'; pick.onclick = () => { const i = w.ways.findIndex((y) => y.id === way); way = w.ways[(i + 1) % w.ways.length].id; name(); paint(); };
+  let count = null; const send = async () => {
+    if (count) { clearInterval(count); count = null; name(); note.textContent = 'Not sent.'; return; } const done = async () => { go.disabled = true; note.textContent = 'Sending'; const r = await ui.run('mail', input.files ? { files: input.files } : {}, { way, ...draft }); go.disabled = false; if (!r || r.error || r.stopped) { name(); note.textContent = r?.error ?? 'Stopped.'; note.classList.add('bad'); return; } forget(); ui.sent(r.note, !!r.sent); };
+    note.classList.remove('bad'); if (way !== 'direct') return done(); let left = 5; const say = () => { go.textContent = `Undo, ${left}`; }; note.textContent = 'On its way in a moment.'; say(); count = setInterval(() => { if (--left <= 0) { clearInterval(count); count = null; done(); } else say(); }, 1000);
+  }, go = btn('', send, 'main'), foot = el('div', 'm-b'); foot.append(help, el('span', 'grow'), pick, go); right.append(body, foot); c.append(left, right, note); name(); paint(); p.append(c);
+  if (!w.linked) { const b = el('button', 'h-link', 'Link your email to send from here'); b.onclick = () => ui.tab('settings', 'mail'); left.append(b); } setTimeout(() => (!draft.to ? to : !draft.text ? body : go).focus?.({ preventScroll: true }), 60);
+  return () => { if (count) { clearInterval(count); count = null; } };
+}

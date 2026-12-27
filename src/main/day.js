@@ -28,6 +28,8 @@ async function fetchText(src) {
   const r = await fetch(src, { signal: AbortSignal.timeout(15000), headers: { accept: 'text/calendar' } }); if (!r.ok) throw new Friendly('That calendar link did not answer. Copy it again from your calendar.');
   if (+(r.headers.get('content-length') ?? 0) > 30e6) throw new Friendly('That calendar is too big.'); return r.text();
 }
+/** A calendar's private link, wherever it was copied from. */
+export const calLink = (t) => { const m = /(?:https|webcals?):\/\/[^\s"'<>]+/i.exec(String(t ?? '').trim()); return m && /\.ics(\?|$)|\/ical\/|caldav\.icloud\.com\/published/i.test(m[0]) ? linkOf(m[0]) : null; };
 export async function check(src) { const t = await fetchText(src); if (!/BEGIN:VCALENDAR/.test(t)) throw new Friendly('That link is not a calendar. In Google Calendar, use “Secret address in iCal format”.'); read(t, Date.now(), Date.now() + 864e5); return true; }
 async function system(days) {
   if (isWin) return (await ask('outlook', { days }, 20000)).list.map((e) => ({ ...e, join: joinOf(e.where, e.body), body: undefined }));

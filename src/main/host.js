@@ -73,6 +73,7 @@ export async function ocr(file) {
 }
 
 export async function pasteBack(hwnd) {
+  if (calm) return;
   if (isWin) return ask('paste', { hwnd });
   app.hide?.();
   return osa('delay 0.15\ntell application "System Events" to keystroke "v" using command down');
@@ -98,7 +99,9 @@ export async function installedApps() {
   else apps = [];
   return apps;
 }
+const calm = !!process.env.MOTE_CALM;   // see main.js: a calm test opens nothing
 export function openApp(id) {
+  if (calm) return;
   if (isWin) spawn('explorer.exe', [`shell:AppsFolder\\${id}`], { detached: true, stdio: 'ignore' }).unref();
   else spawn('open', [id], { detached: true, stdio: 'ignore' }).unref();
 }
@@ -140,6 +143,6 @@ export async function batteries() {
   const o = new Map(); for (const l of t.split('\n')) { const m = /^(\d+)\|(.+)$/.exec(l.trim()); if (m) o.set(m[2].replace(/ (Hands-Free|Stereo|Avrcp).*$/i, ''), +m[1]); } return [...o].map(([name, level]) => ({ name, level }));
 }
 /** Opens the Windows share panel. True once it is on the screen. */
-export const sharePanel = (list) => new Promise((ok) => { const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'share.ps1'), '-List', list], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); let b = ''; const t = setTimeout(() => ok(false), 15000), end = (v) => { clearTimeout(t); ok(v); }; p.stdout.on('data', (d) => { b += d; if (/SHOWN/.test(b)) end(true); else if (/ERR/.test(b)) { console.error('share', b.trim()); end(false); } }); p.on('error', () => end(false)); p.on('exit', () => end(false)); });
+export const sharePanel = (list) => new Promise((ok) => { if (calm) return ok(true); const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'share.ps1'), '-List', list], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }); let b = ''; const t = setTimeout(() => ok(false), 15000), end = (v) => { clearTimeout(t); ok(v); }; p.stdout.on('data', (d) => { b += d; if (/SHOWN/.test(b)) end(true); else if (/ERR/.test(b)) { console.error('share', b.trim()); end(false); } }); p.on('error', () => end(false)); p.on('exit', () => end(false)); });
 /** Opens an app again after it was closed. */
-export function reopen({ exe, id }) { if (isWin && id && /WindowsApps/i.test(exe)) return openApp(id); if (isWin) spawn(exe, [], { detached: true, stdio: 'ignore', cwd: path.dirname(exe) }).on('error', (e) => console.error('reopen', e.message)).unref(); else spawn('open', [exe], { detached: true, stdio: 'ignore' }).unref(); }
+export function reopen({ exe, id }) { if (calm) return; if (isWin && id && /WindowsApps/i.test(exe)) return openApp(id); if (isWin) spawn(exe, [], { detached: true, stdio: 'ignore', cwd: path.dirname(exe) }).on('error', (e) => console.error('reopen', e.message)).unref(); else spawn('open', [exe], { detached: true, stdio: 'ignore' }).unref(); }
