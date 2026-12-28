@@ -1,6 +1,6 @@
 # Lists the playlists in Spotify's own window, or presses Play on one of them, the way a screen reader would. No account, no login, nothing leaves the computer, and the mouse and keyboard are never touched.
 # -Do list | play. Called by host.ps1, which hands the name over as plain data, so no character in it can do any harm. -Loose also takes a result on the page that is open, for an album that was searched for.
-param([string]$Do = 'list', [string]$Name = '', [string]$App = 'Spotify', [switch]$Loose, [long]$Window = 0)
+param([string]$Do = 'list', [string]$Name = '', [string]$App = 'Spotify', [switch]$Loose, [int]$Skip = 0, [long]$Window = 0)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $A = [Windows.Automation.AutomationElement]; $up = [Windows.Automation.TreeWalker]::ControlViewWalker; $isBtn = New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
@@ -26,7 +26,7 @@ try { $o = if ($Do -eq 'list') { Look } else { Look -All } } catch { return @{ o
 if ($o.closed) { return @{ ok = $false; why = 'closed' } }; $l = @($o.list)
 $w = Word $l; if (-not $w) { $w = 'Play' }
 if ($Do -eq 'list') { $had = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal); $names = @($l | Where-Object { Starts $_.name "$w " } | ForEach-Object { $_.name.Substring($w.Length + 1).Trim() } | Where-Object { $_ -and $had.Add($_) }); return @{ ok = [bool]$names.Count; why = 'loading'; names = $names } }
-$hit = $l | Where-Object { Same $_.name.Trim() "$w $want" } | Sort-Object { -not $_.lib } | Select-Object -First 1
+$hit = $l | Where-Object { Same $_.name.Trim() "$w $want" } | Sort-Object { -not $_.lib } | Select-Object -Skip $Skip -First 1   # Skip: the one before was a song with the same name
 if (-not $hit -and $Loose) { $hit = $l | Where-Object { -not $_.lib -and (Starts $_.name "$w ") -and $_.name.IndexOf($want, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | Select-Object -First 1 }
 if ($hit) { $hit.el.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); return @{ ok = $true } }
 if ($l | Where-Object { $_.lib -and (Same ($_.name -split ' ', 2)[1].Trim() $want) -and -not (Starts $_.name "$w ") }) { return @{ ok = $true; already = $true } }

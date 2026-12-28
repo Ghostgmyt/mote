@@ -221,7 +221,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       'apps'  { @{ list = @(Get-StartApps | ForEach-Object { @{ name = $_.Name; id = $_.AppID } }) } }
       'appicon' { @{ png = [Ico]::Get($m.key, 96) } }
       'peep' { @{ dots = [Peep]::Get([int]$m.x, [int]$m.y, [int]$m.w, [int]$m.h) } }
-      'tunes' { & (Join-Path $PSScriptRoot 'play.ps1') -Do "$($m.do)" -Name "$($m.name)" -Loose:([bool]$m.loose) -Window ([long]$m.window) }
+      'tunes' { & (Join-Path $PSScriptRoot 'play.ps1') -Do "$($m.do)" -Name "$($m.name)" -Loose:([bool]$m.loose) -Skip ([int]$m.skip) -Window ([long]$m.window) }
       'media' { Use-Media $m }
       'vol'   { if ($null -ne $m.to) { [Au]::Set([float]$m.to) }; @{ level = [Au]::Get(); mute = [Au]::Mute() } }
       'outs'  { @{ list = @([Au]::Outs() | ForEach-Object { @{ id = $_[0]; name = $_[1]; on = [bool]$_[2] } }) } }

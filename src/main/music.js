@@ -12,7 +12,7 @@ export function heard(s, now = Date.now()) {
 export const most = () => (prefs.heard ?? []).filter((x) => x.n >= 2 && (!isWin || /spotify/i.test(x.app))).sort((a, b) => b.n - a.n)[0] ?? null;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Asks the helper that is always there, again and again until it finds it or the time is up. */
-async function tunes(what, { name = '', loose = false, wait = 0, opening = false } = {}) { let end = 0, miss = 0; for (;;) { const r = await host.ask('tunes', { do: what, name, loose, window: +(process.env.MOTE_PLAYWIN ?? 0) }, 12000).catch(() => ({ ok: false, why: 'loading' })); end ||= Date.now() + wait;   /* counted from the first answer: the helper itself may still be starting */ if (r.ok || Date.now() >= end || (!opening && (r.why === 'closed' || (r.why === 'missing' && ++miss > 2)))) return r; await pause(300); } }   // opening: a page or the app is still on its way, so not finding it yet means nothing
+async function tunes(what, { name = '', loose = false, skip = 0, wait = 0, opening = false } = {}) { let end = 0, miss = 0; for (;;) { const r = await host.ask('tunes', { do: what, name, loose, skip, window: +(process.env.MOTE_PLAYWIN ?? 0) }, 12000).catch(() => ({ ok: false, why: 'loading' })); end ||= Date.now() + wait;   /* counted from the first answer: the helper itself may still be starting */ if (r.ok || Date.now() >= end || (!opening && (r.why === 'closed' || (r.why === 'missing' && ++miss > 2)))) return r; await pause(300); } }   // opening: a page or the app is still on its way, so not finding it yet means nothing
 const q = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 /** A link shared from Spotify, turned into the address its app understands. */
 export const uri = (l) => { const m = /(?:open\.spotify\.com\/(?:intl-\w+\/)?|spotify:)(playlist|album|track|artist)[/:]([A-Za-z0-9]{22})\b/.exec(String(l ?? '')); return m ? `spotify:${m[1]}:${m[2]}` : null; };
@@ -25,20 +25,24 @@ export async function lists() {
 }
 export function choose(f) { if (f?.kind === 'most') prefs.fav = { kind: 'most' }; else if (f?.kind === 'list' && f.name) prefs.fav = { kind: 'list', name: String(f.name).slice(0, 200) }; else if (f?.kind === 'link') { const u = uri(f.link); if (!u) return { error: 'Copy the link from Spotify: Share, then Copy link.' }; prefs.fav = { kind: 'link', uri: u, name: 'My Spotify playlist' }; } save(); return now(); }
 /** What the button says. */
-export function now() { const f = prefs.fav; if (!f) return { name: null }; if (f.kind === 'most') { const m = most(); return { name: m?.album ?? 'what I listen to most', sub: m ? 'Your most listened album' : 'Spotify’s On Repeat, until Mote knows your album' }; } return { name: f.name }; }
-const MIX = 'On Repeat';
-/** The last thing to try, so the button always plays something you like. */
-async function liked(before) { const r = await tunes('play', { name: 'Liked Songs', wait: 1500 }); return !r.ok ? { how: 'no liked', error: 'Mote does not know your album yet. Choose a playlist for now.' } : r.already || (await plays(before)) ? { ok: true, how: 'liked', note: 'Playing Liked Songs. Mote is still learning your album.' } : { how: 'pressed, silent', error: 'Spotify is open, but the music did not start. Press Play there.' }; }
+export function now() { const f = prefs.fav; if (!f) return { name: null }; if (f.kind === 'most') { const m = most(); return { name: m?.album ?? 'what I listen to most', sub: m ? 'Your most listened album' : 'Your Liked Songs, until Mote knows your album' }; } return { name: f.name }; }
+/** Until an album is known, the songs you liked. (Searching for Spotify's On Repeat only finds songs with that name.) */
+async function liked(before) { const r = await tunes('play', { name: 'Liked Songs', wait: 4000 }); if (!r.ok && r.why === 'closed' && (await open())) Object.assign(r, await tunes('play', { name: 'Liked Songs', wait: 25000, opening: true })); return !r.ok ? { how: `liked ${r.why}`, error: 'Mote does not know your album yet. Choose a playlist for now.' } : r.already || (await plays(before)) ? { ok: true, how: 'liked', note: 'Playing Liked Songs. Mote is still learning your album.' } : { how: 'pressed, silent', error: 'Spotify is open, but the music did not start. Press Play there.' }; }
+/** Finds the album in Spotify and plays it. A song with the same name can come first, so what really plays is checked, and the next one is tried. */
+async function album(m, before) {
+  await shell.openExternal(`spotify:search:${encodeURIComponent(`${m.album} ${m.artist ?? ''}`.trim())}`); await pause(1200); let r = null, was = before;
+  for (let skip = 0; skip < 3; skip++) { const t = await tunes('play', { name: m.album, loose: skip === 0, skip, wait: skip ? 1500 : 9000, opening: true }); if (!t.ok) break; r = t; if (!(await plays(was))) return { how: 'pressed, silent', error: 'Spotify is open, but the music did not start. Press Play there.' }; await pause(300); const s = song(); if (!s?.album || s.album.toLowerCase() === m.album.toLowerCase()) break; was = { ...s }; }
+  return r ? { ok: true, how: 'album', note: `Playing ${m.album}` } : { how: 'album missing', error: `Spotify did not show ${m.album}. Choose a playlist for now.` };
+}
 /** Says it worked only when the computer reports music. */
-async function plays(before) { for (let i = 0; i < 24; i++) { const s = song(); if (s?.playing && (!before || s.song !== before.song || !before.playing)) return true; await pause(300); } return !!song()?.playing && !before?.playing; }
+async function plays(before) { for (let i = 0; i < 50; i++) { const s = song();   /* right after a game Spotify can need ten seconds */ if (s?.playing && (!before || s.song !== before.song || !before.playing)) return true; await pause(300); } return !!song()?.playing && !before?.playing; }
 /** Notes how it went, without any names, so a problem can be found later. */
 export async function play() { const t = Date.now(), r = await start(); try { fs.writeFileSync(path.join(app.getPath('userData'), 'music-last.txt'), `${new Date().toISOString()} ${prefs.fav?.kind ?? 'none'} ${r.ok ? 'ok' : r.pick ? 'pick' : 'error'} ${r.how ?? ''} ${Date.now() - t} ms\n`); } catch {} return r; }
 async function start() {
-  const f = prefs.fav; if (!f) return { pick: true }; const before = song() ? { ...song() } : null, m = f.kind === 'most' ? most() : null; const mix = f.kind === 'most' && !m;   // until an album is known, Spotify's own mix of what you play most
+  const f = prefs.fav; if (!f) return { pick: true }; const before = song() ? { ...song() } : null, m = f.kind === 'most' ? most() : null; const mix = f.kind === 'most' && !m;
   if (isMac) { await host.osa(f.kind === 'link' ? `tell application "Spotify" to play track ${q(f.uri)}` : `tell application "Music" to play playlist ${q(f.name)}`).catch(() => { throw new Friendly(`${f.kind === 'link' ? 'Spotify' : 'Music'} did not answer. Your Mac may ask you to allow Mote once.`); }); return { ok: true, note: `Playing ${f.name}` }; }
-  const name = mix ? MIX : m ? m.album : f.name; if (mix && prefs.noMix > Date.now()) return liked(before); let r = await tunes('play', { name, wait: 5000 });
-  if (!r.ok && r.why === 'closed') { if (!(await open())) return { error: 'Mote could not find Spotify on this computer.' }; r = await tunes('play', { name, wait: 25000, opening: true }); }
-  if (!r.ok && (m || mix)) { await shell.openExternal(`spotify:search:${encodeURIComponent(mix ? MIX : `${m.album} ${m.artist ?? ''}`.trim())}`); r = await tunes('play', { name, loose: !!m, wait: mix ? 5000 : 9000, opening: true }); }
-  if (!r.ok && mix) { prefs.noMix = Date.now() + 7 * 864e5; save(); return liked(before); } if (!r.ok) return { how: r.why, error: r.why === 'closed' ? 'Spotify did not open.' : `${name} is not in the list Spotify shows. Scroll to it in Your Library once, or choose another.` };
+  if (mix) return liked(before); const name = m ? m.album : f.name; let r = await tunes(m ? 'list' : 'play', { name, wait: m ? 0 : 5000 });
+  if (!r.ok && r.why === 'closed') { if (!(await open())) return { error: 'Mote could not find Spotify on this computer.' }; r = await tunes(m ? 'list' : 'play', { name: m ? '' : name, wait: 25000, opening: true }); }
+  if (m) return album(m, before); if (!r.ok) return { how: r.why, error: r.why === 'closed' ? 'Spotify did not open.' : `${name} is not in the list Spotify shows. Scroll to it in Your Library once, or choose another.` };
   return r.already ? { ok: true, note: `${name} is already on` } : (await plays(before)) ? { ok: true, note: `Playing ${name}` } : { how: 'pressed, silent', error: 'Spotify is open, but the music did not start. Press Play there.' };
 }
