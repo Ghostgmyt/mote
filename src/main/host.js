@@ -6,17 +6,18 @@ import { app } from 'electron';
 import { isWin, isMac, run } from './util.js';
 
 const dir = path.join(import.meta.dirname, 'host').replace('app.asar', 'app.asar.unpacked');
-let child, seq = 0, buf = '';
+let child, seq = 0, buf = '', born = 0, up = 0;   // when it was started, and when it first answered
 const waiting = new Map();
 
 function start() {
+  born = Date.now(); up = 0;
   child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'host.ps1'), '-OwnPid', String(process.pid)], { windowsHide: true });
   child.stdout.setEncoding('utf8').on('data', (d) => {
     buf += d;
     let i;
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-      if (!line.startsWith('{')) continue;
+      if (!line.startsWith('{')) continue; up ||= Date.now();
       let m; try { m = JSON.parse(line); } catch (e) { console.error('helper line', e.message); continue; } const w = waiting.get(m.id);
       if (!w) continue;
       waiting.delete(m.id); clearTimeout(w.t);
@@ -31,7 +32,9 @@ export function ask(cmd, args = {}, timeout = 15000) {
   if (!child) start();
   return new Promise((res, rej) => {
     const id = ++seq;
-    const t = setTimeout(() => { waiting.delete(id); rej(new Error('That took too long')); child?.kill(); }, timeout);
+    // On a slow computer the helper needs a while for its very first answer. It is only ended for being stuck, never for still getting up, or it would never get up at all.
+    // And it does one thing at a time: whoever only waits in line gives up alone, and does not end the long job in front.
+    const t = setTimeout(() => { const next = waiting.keys().next().value === id; waiting.delete(id); rej(new Error('That took too long')); if (next && (up ? Date.now() - up > timeout : Date.now() - born > 90000)) child?.kill(); }, up ? timeout : timeout + 30000);
     waiting.set(id, { res, rej, t });
     child.stdin.write(`${JSON.stringify({ id, cmd, ...args })}\n`);
   });

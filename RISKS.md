@@ -201,3 +201,17 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 11 | The computer goes off while settings are saved, and all are lost | Written beside the old file, then swapped, with a good copy kept | Tested |
 | 12 | Somebody presses Send, clicks elsewhere, and the email is quietly not sent. This was a real bug | It is sent all the same, once, and a failure is shown with the words kept | Tested |
 | 13 | A meeting in two days says Tomorrow. This was a real bug | It says the day | In the code |
+
+## Installing it (28 December, version 0.8.1)
+| | What could happen | What Mote does | Checked |
+|---|---|---|---|
+| 1 | A document ends Mote on a Mac. This was a real bug, found on the first real Mac | It asks for an icon size a Mac has | Tested on a real Mac |
+| 2 | PDF tools stop working after the first update. This was a real bug | The parts are linked where pages look for them | Tested in the installed app, Windows and Mac |
+| 3 | On a slow computer the Windows helper is restarted before it is ever ready. This was a real bug | It is only ended for being stuck | Tested with a pretend slow one |
+| 4 | A long job is ended by a small question waiting behind it. This was a real bug | Only the job in front can be too slow | Tested |
+| 5 | A Mac app that changes its own folder loses its signature | The offline tools are kept beside the settings | Tested on a real Mac |
+| 6 | The installer needs a password or asks questions | It installs for one person only, without either | Tested on a clean Windows |
+| 7 | Windows or the Mac warn about an unknown maker | They do. The download page says what to press | Not avoidable for free today |
+| 8 | An installed copy says it does not fit the updates | It keeps the full package.json that updates compare with | Tested |
+| 9 | Something private goes public | Every saved version was searched for the email, name, keys and tokens | Searched, none found |
+| 10 | A broken download is published | The release stays hidden until both have been installed and used by a test | In the workflow |
