@@ -215,3 +215,4 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 8 | An installed copy says it does not fit the updates | It keeps the full package.json that updates compare with | Tested |
 | 9 | Something private goes public | Every saved version was searched for the email, name, keys and tokens | Searched, none found |
 | 10 | A broken download is published | The release stays hidden until both have been installed and used by a test | In the workflow |
+| 11 | Copying several files on a Mac loses one, because the small copy program ends too soon. This was a real bug | It stays a moment, looks whether all arrived, and tries again | Repeated 16 times on a real Mac before release |

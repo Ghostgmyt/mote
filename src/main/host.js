@@ -89,8 +89,11 @@ export async function clipFiles() {
 }
 export async function copyFiles(files) {
   if (isWin) await ask('copyfiles', { files });
-  else await osa(`ObjC.import('AppKit'); const p = $.NSPasteboard.generalPasteboard, l = ${JSON.stringify(files)}.map((f) => { const i = $.NSPasteboardItem.alloc.init; i.setStringForType($.NSURL.fileURLWithPath(f).absoluteString, 'public.file-url'); return i; }); p.clearContents; if (!p.writeObjects($(l))) throw new Error('not copied'); 'ok'`, 'JavaScript');
-  return true;
+  else for (const stay of [0.15, 0.6, 1.5]) {   // the clipboard takes the files one by one, and loses what it has not taken when this small program ends. So it stays a moment, and Mote looks whether all of them arrived
+    await osa(`ObjC.import('AppKit'); const p = $.NSPasteboard.generalPasteboard, l = ${JSON.stringify(files)}.map((f) => { const i = $.NSPasteboardItem.alloc.init; i.setStringForType($.NSURL.fileURLWithPath(f).absoluteString, 'public.file-url'); return i; }); p.clearContents; if (!p.writeObjects($(l))) throw new Error('not copied'); $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(${stay})); 'ok'`, 'JavaScript');
+    if ((await clipFiles()).length === files.length) return true;
+  }
+  return isWin;
 }
 
 let apps;
