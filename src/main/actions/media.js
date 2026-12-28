@@ -19,7 +19,7 @@ const range = (s, dur) => {
   if (to <= from || from >= dur) throw new Friendly(`Pick a part inside the file, which is ${Math.round(dur)} seconds long.`);
   return [from, Math.min(to, dur)];
 };
-const clock = (t, sep = ',') => { const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = Math.floor(t % 60), ms = Math.round((t % 1) * 1000) % 1000, z = (n, l = 2) => String(n).padStart(l, '0'); return `${z(h)}:${z(m)}:${z(s)}${sep}${z(ms, 3)}`; };
+const clock = (t, sep = ',') => { t = Math.round(t * 1000) / 1000; const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = Math.floor(t % 60), ms = Math.round((t % 1) * 1000) % 1000, z = (n, l = 2) => String(n).padStart(l, '0'); return `${z(h)}:${z(m)}:${z(s)}${sep}${z(ms, 3)}`; };
 
 async function listen(c, f) {
   const info = await probe(f); if (!info.hasAudio) throw new Friendly('There is no sound in this file.');

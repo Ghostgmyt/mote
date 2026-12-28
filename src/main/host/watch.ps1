@@ -30,6 +30,10 @@ public static class V {
   [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(P p, uint f);
   [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MI i);
   [DllImport("user32.dll")] static extern bool GetCursorPos(out P p);
+  [StructLayout(LayoutKind.Sequential)] struct CI { public int Size; public int Flags; public IntPtr C; public P At; }
+  [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CI i);
+  [DllImport("user32.dll")] static extern bool GetClipCursor(out R r);
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
   [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint t, ref GTI g);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string w);
@@ -60,16 +64,21 @@ public static class V {
     if(c=="ApplicationFrameWindow"){ faceOf=0; return face=Title(f); } IntPtr ph=OpenProcess(0x1000,false,p); if(ph==IntPtr.Zero) return face; try { var s=new StringBuilder(1024); uint n=1024; if(!QueryFullProcessImageName(ph,0,s,ref n)) return face; string d=""; try { d=FileVersionInfo.GetVersionInfo(s.ToString()).FileDescription; } catch {} if(string.IsNullOrWhiteSpace(d)) d=System.IO.Path.GetFileNameWithoutExtension(s.ToString()); faceOf=p; return face=d.Trim(); } finally { CloseHandle(ph); } }
   // Full screen means the window gave up its frame to cover everything, as games and films do. A normal window that somebody stretched or maximised to the size of the screen still has its title bar or its edges to pull, however big it is. Store apps keep their frame in full screen, so for those the size decides.
   public static bool Full(int style, bool zoomed, string cls, R r, R m){ if(r.L>m.L||r.T>m.T||r.Rt<m.Rt||r.B<m.B) return false; if(cls=="ApplicationFrameWindow") return !zoomed; return (style&0xC00000)!=0xC00000 && (style&0x40000)==0; }
+  static bool Whole(R r, R m){ return r.L<=m.L&&r.T<=m.T&&r.Rt>=m.Rt&&r.B>=m.B; }
+  // A game takes the mouse for itself: it hides the pointer, or fences it in. Then the pointer is not somebody reaching for Mote. A pointer that is hidden for a blink, while typing for instance, does not count.
+  public static bool Held; static int hid; static IntPtr game=IntPtr.Zero;
+  static void Mouse(){ var i=new CI(); i.Size=Marshal.SizeOf(typeof(CI)); hid=GetCursorInfo(ref i)&&i.Flags==0?hid+1:0; R c; int x=GetSystemMetrics(76), y=GetSystemMetrics(77); bool fenced=GetClipCursor(out c)&&Fenced(c,x,y,x+GetSystemMetrics(78),y+GetSystemMetrics(79)); Held=(hid>=3||fenced)&&GetAsyncKeyState(1)==0||Held&&(hid>0||fenced); }
+  public static bool Fenced(R c,int l,int t,int r,int b){ return c.L>l+2||c.T>t+2||c.Rt<r-2||c.B<b-2; }
   // 0: the top middle of the main screen is free, 1: a window is there, 2: a full-screen app is in front.
   // Grip: that window is not maximised, so its resize handle lies along the very top of the screen.
   public static bool Grip;
   public static int Cover(uint own){ Grip=false;
     P o; o.X=0;o.Y=0; var m=new MI(); m.Size=Marshal.SizeOf(typeof(MI)); GetMonitorInfo(MonitorFromPoint(o,1),ref m); int mid=(m.Mon.L+m.Mon.Rt)/2, st=0;
-    SHQueryUserNotificationState(out st); if(st==3||st==4) return 2;
-    IntPtr f=GetForegroundWindow(); R r; if(f!=IntPtr.Zero && GetWindowRect(f,out r) && !Desk(Cls(f))){ uint p; GetWindowThreadProcessId(f,out p); if(p!=own && Full(GetWindowLong(f,-16),IsZoomed(f),Cls(f),r,m.Mon)) return 2; }
-     
+    Mouse(); SHQueryUserNotificationState(out st); if(st==3||st==4) return 2;
+    IntPtr f=GetForegroundWindow(); R r; if(f!=IntPtr.Zero && GetWindowRect(f,out r) && !Desk(Cls(f))){ uint p; GetWindowThreadProcessId(f,out p); if(p==own) Held=false; else if(Full(GetWindowLong(f,-16),IsZoomed(f),Cls(f),r,m.Mon) || (Held && Whole(r,m.Mon))){ game=f; return 2; } }
+    // Something small can take the front for a moment while the game still fills the screen: a message, the volume, a launcher. The game is then still the first window under the top edge.
     int res=0; EnumWindows((h,l)=>{ if(!Seen(h)) return true; uint p; GetWindowThreadProcessId(h,out p); if(p==own) return true; if((GetWindowLong(h,-20)&0x20)!=0) return true; if(Title(h).Length==0) return true; string c=Cls(h); if(Desk(c)) return true;
-      R q; GetWindowRect(h,out q); if(q.T<m.Mon.T+34 && q.B>m.Mon.T+8 && q.L<mid+110 && q.Rt>mid-110){ res=1; Grip=!IsZoomed(h)&&(GetWindowLong(h,-16)&0x40000)!=0&&q.T>=m.Mon.T-10&&q.T<=m.Mon.T+4; return false; } return true; },IntPtr.Zero); return res; }
+      R q; GetWindowRect(h,out q); if(h==game && Whole(q,m.Mon)){ res=2; return false; } if(q.T<m.Mon.T+34 && q.B>m.Mon.T+8 && q.L<mid+110 && q.Rt>mid-110){ res=1; Grip=!IsZoomed(h)&&(GetWindowLong(h,-16)&0x40000)!=0&&q.T>=m.Mon.T-10&&q.T<=m.Mon.T+4; return false; } return true; },IntPtr.Zero); return res; }
   // Every app with a normal window: "exe|id" -> title
   public static Dictionary<string,string> Apps(uint own){ var d=new Dictionary<string,string>(); EnumWindows((h,l)=>{ if(!IsWindowVisible(h)) return true; string t=Title(h); if(t.Length==0) return true; if((GetWindowLong(h,-20)&0x80)!=0) return true; int c=0; DwmGetWindowAttribute(h,14,out c,4); if(c==1||c==4) return true; // hidden by the app itself
       uint p; GetWindowThreadProcessId(h,out p); if(p==own) return true; string cl=Cls(h); if(Desk(cl)||cl=="ApplicationFrameWindow"||cl=="CabinetWClass") return true;
@@ -153,13 +162,15 @@ function Get-Mic {
 }
 
 [V]::WatchDrag(); $front = $null
-$clip = [V]::GetClipboardSequenceNumber(); $cover = -1; $apps = $null; $gone = @{}; $n = 0
+$clip = [V]::GetClipboardSequenceNumber(); $cover = -1; $free = 0; $held = $false; $apps = $null; $gone = @{}; $n = 0
 Say @{ t = 'ready' }
 while ($true) {
   Start-Sleep -Milliseconds 350; $n++
   if ($n % 8 -eq 0 -and $OwnPid -and -not (Get-Process -Id $OwnPid -ErrorAction SilentlyContinue)) { exit }
   try { $c = [V]::GetClipboardSequenceNumber(); if ($c -ne $clip) { $clip = $c; Start-Sleep -Milliseconds 60; Say @{ t = 'clip'; secret = [V]::Secret() } } } catch {}
-  try { $k = [V]::Cover([uint32]$OwnPid); $g = [V]::Grip; if ($k -ne $cover -or $g -ne $grip) { $cover = $k; $grip = $g; Say @{ t = 'cover'; level = $k; grip = $g } } } catch {}
+  # Getting out of the way is immediate. Coming back waits for a second look, because games change windows while they load.
+  try { $k = [V]::Cover([uint32]$OwnPid); $g = [V]::Grip; $h = [V]::Held; if ($k -eq 2) { $free = 0 } elseif ($cover -eq 2 -and ++$free -lt 3) { $k = 2; $g = $grip }
+    if ($k -ne $cover -or $g -ne $grip -or $h -ne $held) { $cover = $k; $grip = $g; $held = $h; Say @{ t = 'cover'; level = $k; grip = $g; held = $h } } } catch {}
   try { $w = [V]::Front([uint32]$OwnPid); if ($w -ne $front) { $front = $w; Say @{ t = 'front'; app = $w } } } catch {}
   if ($cover -ne 2 -or $n % 3 -eq 0) { try { Get-Song } catch {} }   # quickly, so a pause made elsewhere shows at once; slower while a game is on
   if ($nl -and $n % 5 -eq 0) { try { Get-Alerts } catch {} }

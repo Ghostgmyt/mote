@@ -1,0 +1,23 @@
+// While a game or a film fills the screen: is Mote really gone, does nothing open, and does what mattered come back afterwards? MOTE_TEST=game MOTE_CALM=1
+export default async ({ app, isle, say, win, useTool }) => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), js = (x) => win.webContents.executeJavaScript(x), mode = () => js('ui.isle.now()'); let good = 0, bad = 0; const ok = (t, v, x = '') => { v ? good++ : bad++; console.log(v ? 'ok  ' : 'BAD ', t, v ? '' : x); };
+  const cover = (level, held = false) => isle.testHeard({ t: 'cover', level, grip: false, held }), top = { x: 440, y: 0 }, away = { x: 440, y: 640 };
+  const ready = async () => { for (let i = 0; i < 200; i++) { if (win.isVisible() && (await js("!!window.ui&&document.getElementById('panel').style.opacity===''").catch(() => false))) return; await wait(100); } }; await ready(); await wait(500);
+  const rest = async () => { say('pointer', away); await wait(100); await js('ui.hide();1'); await wait(500); };
+  const point = async () => { for (let i = 0; i < 4; i++) { say('pointer', { x: top.x + i, y: 0 }); await wait(150); } await wait(300); };
+  cover(0); await rest(); await point(); ok('at the desktop, resting at the top opens it', (await mode()) === 'open', await mode()); await rest();
+  cover(0, true); await point(); ok('not while a game holds the mouse', (await mode()) !== 'open', await mode()); cover(0, false); await rest();
+  await point(); ok('and again once it lets go', (await mode()) === 'open', await mode());
+  cover(2); await wait(900); ok('a game starts: it closes', (await mode()) === 'tucked', await mode()); ok('and its window leaves the screen', !win.isVisible());
+  const quiet = async (t, f) => { await f(); await wait(700); const m = await mode(); ok(`over a game: ${t}`, m === 'tucked' && !win.isVisible(), `${m} ${win.isVisible()}`); };
+  await quiet('the pointer at the top opens nothing', point); await quiet('Claude asking opens nothing', () => say('claude', { list: [{ id: 'a', name: 'Test', state: 'asking', tool: 'Bash', what: 'ls', at: Date.now() }], event: { kind: 'ask', id: 'a', name: 'Test', tool: 'Bash', what: 'ls' } }));
+  await quiet('Claude finishing shows nothing', () => say('claude', { list: [{ id: 'a', name: 'Test', state: 'done', at: Date.now() }], event: { kind: 'done', id: 'a', name: 'Test', text: 'Done' } })); await quiet('holding the mouse button near the top opens nothing', async () => { say('dragging', 1); say('dragging', 2); });
+  say('dragging', 0); await quiet('a new song shows nothing', () => isle.testHeard({ t: 'media', on: true, song: 's2', title: 'Two', artist: 'B', app: 'Spotify', playing: true, pos: 1, dur: 200, at: Date.now() })); await quiet('a message shows nothing', () => say('alert', { app: 'x', title: 'Hello', text: 'You' }));
+  await quiet('plugging in shows nothing', () => say('power', true)); await quiet('files that arrive wait', () => say('got', { from: 'your phone', files: [process.execPath] })); await quiet('an answer that is ready waits', () => say('said', { note: 'Your answer is here' }));
+  await quiet('another change of the screen shows nothing', () => win.webContents.send('place', { home: 'top', height: 659, bar: 0, screen: [1536, 864] }));
+  cover(1); await wait(700); ok('the game ends: the window is back', win.isVisible()); await wait(1500); ok('and what waited is shown', (await mode()) === 'peek', await mode()); await js('ui.isle.endPeek();1'); await wait(500);
+  say('claude', { list: [{ id: 'b', name: 'Test', state: 'working', at: Date.now() }], event: null }); cover(2); await wait(900); say('claude', { list: [{ id: 'b', name: 'Test', state: 'asking', tool: 'Bash', what: 'ls', at: Date.now() }], event: { kind: 'ask', id: 'b', name: 'Test' } }); await wait(500); cover(1); await wait(2600); ok('a question from Claude that still waits is shown then', (await mode()) === 'open', await mode());
+  say('claude', { list: [], event: { kind: 'settled', id: 'b' } }); await wait(900); await rest(); cover(2); await wait(900); await useTool({ id: 'timer', opt: '1 sec tea' }); await wait(1900); ok('a timer somebody set still rings', (await mode()) === 'peek' && win.isVisible(), `${await mode()} ${win.isVisible()}`);
+  await js('ui.isle.endPeek();1'); await wait(13500); ok('and then it is gone again', !win.isVisible()); for (let i = 0; i < 6; i++) { cover(i % 2 ? 2 : 1); await wait(120); } cover(2); await wait(1000); ok('a game that changes windows while loading leaves nothing behind', !win.isVisible() && (await mode()) === 'tucked', await mode());
+  cover(0); await wait(700); ok('back at the desktop', win.isVisible()); console.log(`DONE game: ${good} good, ${bad} bad`); app.exit(bad ? 1 : 0);
+};

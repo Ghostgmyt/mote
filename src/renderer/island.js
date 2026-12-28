@@ -132,10 +132,13 @@ export function beat() {
 
 // ---------- A short look at something, then away ----------
 const queue = [];
-export function peek(node, { ms = 3200, width = 372, height = 60, click, urgent, mood = '' } = {}) {
-  if (live.cover === 2 && !urgent) return; if (!isSmall()) return; if (mode === 'peek' && !urgent) { if (queue.length < 4) queue.push([node, { ms, width, height, click, mood }]); return; }
+export function peek(node, { ms = 3200, width = 372, height = 60, click, urgent, ring, mood = '' } = {}) {
+  if (live.cover === 2 && !ring) { if (urgent) { missed.push([node, { ms, width, height, click, mood }]); missed.splice(0, missed.length - 3); } return; }   // over a game nothing shows but a timer that rings
+  if (!isSmall()) return; if (mode === 'peek' && !urgent) { if (queue.length < 4) queue.push([node, { ms, width, height, click, mood }]); return; }
   $('peek').replaceChildren(...node); body.dataset.peek = mood; $('peek').onclick = click ?? null; peekW = width; peekH = height; go('peek'); clearTimeout(peekT); const end = () => { if (overIt) { peekT = setTimeout(end, 700); return; } clearTimeout(peekT); mode = 'compact'; const q = queue.shift(); q ? peek(...q) : go(restMode()); }; peekT = setTimeout(end, ms);
 }
+/** What came during a game and still matters, shown once it is over. */
+const missed = []; export const catchUp = () => { const l = missed.splice(0); if (!l.length) return; queue.push(...l.slice(1)); peek(...l[0]); };
 let overIt = false; export const setOver = (v) => { overIt = v; };
 export const endPeek = () => { queue.length = 0; if (mode === 'peek') { clearTimeout(peekT); mode = 'compact'; go(restMode()); } };
 export function glow(color) { if (still.matches) return; const g = $('light-run'); g.style.setProperty('--glow', color); g.classList.remove('go'); void g.offsetWidth; g.classList.add('go'); }
@@ -148,8 +151,8 @@ function keyLine(H) { const rm = under(), o = !rm ? 0 : Math.round(100 * Math.ma
 const fro = $('frost'), fx = fro.getContext('2d'), sheet = new ImageData(24, 4); let frosted = false, fo = -1, blendT;
 export function dots(b64) {
   const s = atob(b64); if (s.length !== 288) return; const to = new Uint8ClampedArray(384); let y = 0; for (let i = 0; i < 96; i++) { const b = s.charCodeAt(i * 3), g = s.charCodeAt(i * 3 + 1), r = s.charCodeAt(i * 3 + 2); to[i * 4] = r; to[i * 4 + 1] = g; to[i * 4 + 2] = b; to[i * 4 + 3] = 255; y += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; }
-  body.style.setProperty('--veil', (0.34 + 0.3 * Math.min(1, y / 96)).toFixed(2));   // the brighter the page behind, the deeper the glass, so white stays readable
-  const m = (n) => { let r = 0, g = 0, b = 0; for (let k = 0; k < 4; k++) { const i = (k * 24 + n) * 4; r += to[i]; g += to[i + 1]; b += to[i + 2]; } return `rgb(${r >> 2} ${g >> 2} ${b >> 2})`; }; body.style.setProperty('--end', m(23));
+  const veil = 0.34 + 0.3 * Math.min(1, y / 96); body.style.setProperty('--veil', veil.toFixed(2));   // the brighter the page behind, the deeper the glass, so white stays readable
+  const m = (n) => { let r = 0, g = 0, b = 0; for (let k = 0; k < 4; k++) { const i = (k * 24 + n) * 4; r += to[i]; g += to[i + 1]; b += to[i + 2]; } return [r / 4, g / 4, b / 4]; }, rgb = (c) => `rgb(${c.map(Math.round).join(' ')})`, deep = (c) => rgb(c.map((v, i) => v * (1 - veil) + [9, 9, 13][i] * veil)); body.style.setProperty('--end', rgb(m(23))); body.style.setProperty('--kl', deep(m(0))); body.style.setProperty('--kr', deep(m(23)));
   let n = 0; const from = Uint8ClampedArray.from(sheet.data), first = !frosted; frosted = true; clearInterval(blendT); const step = () => { const k = first || still.matches ? 1 : ++n / 6; for (let i = 0; i < 384; i++) sheet.data[i] = from[i] + (to[i] - from[i]) * k; fx.putImageData(sheet, 0, 0); if (k >= 1) clearInterval(blendT); }; step(); if (!first && !still.matches) blendT = setInterval(step, 40); if (first) wake();
 }
 export const noFrost = () => { frosted = false; fo = -1; fro.style.visibility = 'hidden'; body.classList.remove('frosty'); };
@@ -162,17 +165,23 @@ export function draw() {
   if (!floats() && glass.visible()) glass.wipe(); const W = Math.max(0, w.x), H = Math.max(0, h.x), x = TOP_W / 2 - W / 2, R = Math.max(0, Math.min(r.x, H / 2, W / 2)), F = Math.max(0, Math.min(f.x, H / 2)), seen = H > 0.4 ? 'visible' : 'hidden';
   panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (seen === 'hidden') return; keyLine(H);
   if (floats()) {
-    // It hangs from the top edge like the black one. The glass itself is drawn taller, so its upper rim is off the screen and no line shows there. With the bar it is one piece too, down through the see-through bar, so there is no seam.
-    const rm = under(), k = !rm || H > rm + 1 ? glass.draw(x, -48, W, H + 48, R, part(H, live.notch.h || mine.h), rm) : (glass.visible() && glass.wipe(), 0); fl.style.visibility = fr.style.visibility = 'hidden'; panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`; const s0 = live.notch.h || mine.h, go1 = Math.max(0, Math.min(1, (H - s0) / 12)), fz = frost(glass.ready() ? k : go1); panel.style.background = `rgb(0 0 0/${(rm || fz || (frosted && glass.ready()) ? (glass.ready() ? 0 : go1) : glass.ready() ? 1 - k : 1).toFixed(3)})`; return;
+    // It hangs from the top edge like the black one, and grows out of it with the same soft curves. The glass itself is drawn taller, so its upper rim is off the screen and no line shows there. With the bar it begins at the bar's lower edge, in the bar's own shade, so the two are one piece.
+    const rm = under(), curve = Math.min(F, Math.max(0, H - rm) / 2), k = !rm || H > rm + 1 ? glass.draw(x, -48, W, H + 48, R, part(H, live.notch.h || mine.h), rm, curve) : (glass.visible() && glass.wipe(), 0); panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`; const s0 = live.notch.h || mine.h, go1 = Math.max(0, Math.min(1, (H - s0) / 12)), fz = frost(glass.ready() ? k : go1); panel.style.background = `rgb(0 0 0/${(rm || fz || (frosted && glass.ready()) ? (glass.ready() ? 0 : go1) : glass.ready() ? 1 - k : 1).toFixed(3)})`;
+    const see = rm ? (glass.ready() || H <= rm + 3 ? 0 : 1) : glass.ready() ? (frosted && !live.mac ? fz : 1 - k) : 1; curves(x, W, rm ? rm - 0.4 : 0, curve, see); return;   // what the glass does not draw yet
   }
   if (fo > 0) frost(1); panel.style.background = '';
   panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`;
   const rm = under(), low = rm && H > rm + 3 ? rm - 0.4 : 0, F2 = low ? Math.min(F, (H - rm) / 2) : F;   // the soft curves sit where it leaves the bar
-  fl.style.transform = `translate(${(x - 12 + 0.3).toFixed(2)}px,${low}px) scale(${(F2 / 12).toFixed(3)})`; fr.style.transform = `translate(${(x + W - 0.3).toFixed(2)}px,${low}px) scale(${(F2 / 12).toFixed(3)})`;
+  curves(x, W, low, F2, 1);
   if (lr.classList.contains('go')) { lr.style.width = panel.style.width; lr.style.height = panel.style.height; lr.style.transform = panel.style.transform; lr.style.borderRadius = panel.style.borderRadius; }
 }
+/** The two soft curves left and right, where the island grows out of the edge above it. */
+function curves(x, W, top, F, see) {
+  const v = see > 0.01 && F > 0.2 ? 'visible' : 'hidden', k = (F / 12).toFixed(3); fl.style.visibility = fr.style.visibility = v; if (v === 'hidden') return; fl.style.opacity = fr.style.opacity = see.toFixed(2);
+  fl.style.transform = `translate(${(x - 12 + 0.3).toFixed(2)}px,${top}px) scale(${k})`; fr.style.transform = `translate(${(x + W - 0.3).toFixed(2)}px,${top}px) scale(${k})`;
+}
 function drawSide() {
-  const W = Math.max(0, w.x), H = Math.max(0, h.x), right = live.at === 'right', gone = W < 0.4, seen = gone ? 'hidden' : 'visible'; panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (gone) return;
+  const W = Math.max(0, w.x), H = Math.max(0, h.x), right = live.at === 'right', gone = W < 0.4, seen = gone ? 'hidden' : 'visible'; panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (gone) return; fl.style.opacity = fr.style.opacity = '';
   const gl = floats(), g = gl ? Math.min(GAP, Math.max(0, W - 8) * 0.4) : 0, x = right ? SIDE_W - W - g : g, y = cy.x - H / 2, R = Math.max(0, Math.min(r.x, H / 2, gl ? W / 2 : W)), F = Math.max(0, Math.min(f.x, W / 2)), q = `${R.toFixed(2)}px`;
   panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px)`; panel.style.borderRadius = gl ? q : right ? `${q} 0 0 ${q}` : `0 ${q} ${q} 0`;
   if (!gl && glass.visible()) glass.wipe(); if (gl) { fl.style.visibility = fr.style.visibility = 'hidden'; const k = glass.draw(x, y, W, H, R, part(W, 42)); if (k && k < 1) wake(); const fz = mode === 'lip' ? frost(1) : frost(glass.ready() ? k : Math.max(0, Math.min(1, (W - 42) / 14))); if (mode !== 'lip') panel.style.background = `rgb(0 0 0/${(fz ? (glass.ready() ? 0 : 1 - fz) : glass.ready() ? 1 - k : 1).toFixed(3)})`; else panel.style.background = ''; }

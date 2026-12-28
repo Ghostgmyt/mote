@@ -29,11 +29,13 @@ app.setAppUserModelId('app.mote.helper');
 if (isMac) app.dock?.hide();
 
 const SIDE = 440, TOP = 880, WIDTH = () => (prefs.home === 'top' ? TOP : SIDE), view = (f) => path.join(root, 'src/renderer', f);
-let win, tray, hits = [], ctx = {}, open = false, pinned = false, recorder = null, awake = null, lastUndo = null;
+let win, tray, drawn = false, hits = [], ctx = {}, open = false, pinned = false, recorder = null, awake = null, lastUndo = null;
 const jobs = new Map();
 const prefsFile = () => path.join(app.getPath('userData'), 'settings.json');
 let prefs = { side: 'right', y: 0.62, display: null, timers: [], met: false, ...isle.DEFAULTS };
-const savePrefs = () => { try { fs.writeFileSync(prefsFile(), JSON.stringify(prefs)); } catch {} };
+/** Written beside the old one first and then swapped, so a computer that goes off in the middle never leaves half a file. The one before is kept as well. */
+const savePrefs = () => { const f = prefsFile(), t = JSON.stringify(prefs); try { fs.writeFileSync(`${f}.new`, t); fs.renameSync(`${f}.new`, f); } catch { try { fs.writeFileSync(f, t); } catch (e) { console.error('settings', e.message); } } };
+const readPrefs = () => { const f = prefsFile(); for (const x of [f, `${f}.good`]) try { const p = JSON.parse(fs.readFileSync(x, 'utf8')); if (!p || typeof p !== 'object' || Array.isArray(p)) continue; if (x === f) fs.copyFileSync(f, `${f}.good`); for (const [k, v] of Object.entries(prefs)) if (k in p && ((Array.isArray(v) && !Array.isArray(p[k])) || (typeof v === 'boolean' && typeof p[k] !== 'boolean'))) delete p[k]; return p; } catch {} return {}; };
 const say = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
 
 // ---------- The window: a clear strip down one edge. Clicks pass through except where Mote is drawn. ----------
@@ -46,10 +48,19 @@ function place(d = home()) {
 }
 /** Keeps Mote above every other window. The usual level, "floating", would tuck it in just behind the taskbar, and whenever Windows sends the taskbar back Mote would go with it. */
 function front() { if (win && !win.isDestroyed()) win.setAlwaysOnTop(true, isMac && prefs.home !== 'top' ? 'floating' : 'pop-up-menu'); }
+/** A game that changes the size of the screen is about to start or has just ended. Nothing is moved around until it is clear which. */
+let roomT = null; const roomSoon = () => { clearTimeout(roomT); roomT = setTimeout(() => { if (!gaming()) { room(); bar(); } }, 1500); };
 /** On Windows, with the island always on, a strip as high as the island is kept free at the top, like the menu bar on a Mac. Windows start below it, so their tabs are never covered. */
 const roomHeight = () => fit(home().bounds.width, home().bounds.height, { size: prefs.size }).h; let strip = null, stripH = 0; function room() {
   const want = isWin && !TEST && prefs.home === 'top' && prefs.stay === 'always' && prefs.room === true && home().id === screen.getPrimaryDisplay().id; const hh = want ? roomHeight() : 0; if (want === !!strip && hh === stripH) return; stripH = hh; if (strip) { strip.stdin.end(); strip = null; } if (!want) return bar();
   const me = strip = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, 'host/room.ps1'), '-Height', String(roomHeight()), '-OwnPid', String(process.pid)], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] }); me.stderr.on('data', (d) => console.error('room', String(d).slice(0, 300))); me.on('error', () => {}); me.stdin.on('error', () => {}); me.on('exit', () => { if (strip === me) { strip = null; bar(); } }); bar();
+}
+/** While a game or a film fills the screen, Mote's window is taken off the screen altogether. So nothing can open by accident, the shortcuts belong to the game, and Windows can give the game the whole screen, as if Mote were not there. */
+let asideT = null, ringing = 0; const gaming = () => isWin && isle.state().cover === 2;
+function aside() {
+  if (!win || win.isDestroyed()) return; clearTimeout(asideT);
+  if (!gaming()) { if (!hiddenByHand && !win.isVisible() && drawn && !snipping) { place(); win.showInactive(); front(); roomSoon(); } return keys(true); }
+  keys(false); const wait = Math.max(450, ringing - Date.now()); asideT = setTimeout(() => { if (!gaming()) return; if (open || pinned || recorder) { asideT = setTimeout(aside, 1000); return; } if (win.isVisible()) win.hide(); }, wait);   // first it slips away, then the window goes
 }
 /** The bar in that strip. It leaves with the strip, and steps aside for full-screen apps. */
 /** Windows pushes everything out of a strip that is being reserved, the bar and the island included. Both belong exactly there, so they are put back. */
@@ -58,7 +69,7 @@ function settleBar(at) {
   if (win && !win.isDestroyed() && prefs.home === 'top' && Math.abs(win.getBounds().y - home().bounds.y) > 1) place();
 }
 let barWin = null, told = 0, barT = null, hiddenByHand = false; function bar() {
-  const down = strip ? roomHeight() : 0; if (down !== told) { told = down; say('room', down); }
+  const down = strip && !gaming() ? roomHeight() : 0; if (down !== told) { told = down; say('room', down); }
   if (!strip && !(TEST && process.env.MOTE_BAR)) { barWin?.destroy(); barWin = null; return; } const b = home().bounds, h = roomHeight(), at = { x: b.x, y: b.y, width: b.width, height: h + 11 }, tell = () => { if (barWin && !barWin.isDestroyed()) barWin.webContents.send('bar', { app: isle.state().front, h, clear: prefs.look === 'glass' }); };
   if (!barWin || barWin.isDestroyed()) { const w = barWin = new BrowserWindow({ ...at, show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, thickFrame: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: false, alwaysOnTop: true, title: 'Mote bar', webPreferences: { preload: view('preload.cjs'), sandbox: true, contextIsolation: true, spellcheck: false } }); w.setIgnoreMouseEvents(true); w.setAlwaysOnTop(true, 'pop-up-menu'); w.webContents.on('will-navigate', (e) => e.preventDefault()); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.loadFile(view('bar.html')); w.webContents.once('did-finish-load', () => { w.ready = true; bar(); }); return; }
   if (!barWin.ready) return; barWin.setContentProtection(prefs.look === 'glass' || !!prefs.hideShare); settleBar(at); for (const ms of [250, 900, 2500]) setTimeout(() => settleBar(at), ms); tell(); if (isle.state().cover === 2) { if (barWin.isVisible()) barWin.hide(); } else if (!barWin.isVisible() && win?.isVisible()) { barWin.showInactive(); barWin.setAlwaysOnTop(true, 'pop-up-menu'); win.moveTop(); setTimeout(() => peepBar(true), 60); } else if (!barWin.isVisible() && !hiddenByHand) { clearTimeout(barT); barT = setTimeout(bar, 400); }   // Mote's own window was not there yet: try again in a moment
@@ -77,9 +88,9 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.on('blur', () => { if (!open || pinned || TEST) return; if (Date.now() - focusedAt > 700) return say('blur'); setTimeout(settle, 260); });
-  win.webContents.on('render-process-gone', () => { hits = []; open = false; for (const j of jobs.values()) j.abort(); setTimeout(() => { if (win && !win.isDestroyed()) { win.reload(); win.webContents.once('did-finish-load', () => { place(); win.showInactive(); }); } }, 500); });
+  win.webContents.on('render-process-gone', () => { hits = []; open = false; for (const j of jobs.values()) j.abort(); setTimeout(() => { if (win && !win.isDestroyed()) { win.reload(); win.webContents.once('did-finish-load', () => { place(); if (!hiddenByHand) win.showInactive(); aside(); }); } }, 500); });
   win.loadFile(view('index.html'));
-  win.webContents.once('did-finish-load', () => { place(); win.showInactive(); front(); });
+  win.webContents.once('did-finish-load', () => { drawn = true; place(); win.showInactive(); front(); aside(); });
 }
 /** Right after a click, a permission question or the window underneath can take the keyboard back for a moment. That is not somebody clicking away, so ask for it again before closing. */
 let focusedAt = 0;
@@ -88,6 +99,7 @@ let going = false; app.on('before-quit', () => { going = true; });
 let ignoring = true, last = { x: -1, y: -1 };
 function watchPointer() {
   if (!win || win.isDestroyed() || process.env.MOTE_CALM) return;   // calm: a test that must not follow the real mouse
+  if (!win.isVisible()) return void setTimeout(watchPointer, 400);
   const p = screen.getCursorScreenPoint(), b = win.getBounds(), x = p.x - b.x, y = p.y - b.y;
   const over = hits.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
   if (over === ignoring && (!TEST || TEST === 'click')) { ignoring = !over; win.setIgnoreMouseEvents(ignoring); }
@@ -99,7 +111,7 @@ async function look() { ctx = await host.context(); return ctx; }
 async function setOpen(on) {
   open = on;
   if (on) { const c = look(); await Promise.race([c, new Promise((r) => setTimeout(r, 260))]); if (!open) return; win.setFocusable(true); if (isWin) win.setSkipTaskbar(true); focusedAt = Date.now(); if (!process.env.MOTE_CALM) win.focus(); c.then((v) => say('context', contextFor(v))); }
-  else { win.setFocusable(false); if (isWin) win.setSkipTaskbar(true); front(); }
+  else { win.setFocusable(false); if (isWin) win.setSkipTaskbar(true); front(); aside(); }
 }
 const contextFor = (c) => ({ app: nameOf(c), files: (c.files ?? []).slice(0, 50), url: c.url ?? null, selection: c.selection ?? null });
 const NAMES = { WINWORD: 'Word', EXCEL: 'Excel', POWERPNT: 'PowerPoint', explorer: 'File Explorer', chrome: 'Chrome', msedge: 'Edge', brave: 'Brave', firefox: 'Firefox', opera: 'Opera' };
@@ -246,6 +258,7 @@ function armTimer(t) {
   clearTimeout(timers.get(t.id));
   timers.set(t.id, setTimeout(() => {
     timers.delete(t.id); prefs.timers = prefs.timers.filter((x) => x.id !== t.id); savePrefs();
+    if (gaming() && !hiddenByHand) { ringing = Date.now() + 13000; win.showInactive(); front(); aside(); }   // the one thing that may show over a game: a timer somebody set
     say('timer-done', { label: t.label });
     if (Notification.isSupported()) new Notification({ title: t.label || 'Time is up', body: t.label ? 'Time is up' : 'Your timer has finished', icon: path.join(root, 'assets/icon.png') }).show();
   }, Math.max(0, t.end - Date.now())));
@@ -373,7 +386,7 @@ handle('copy-files', (f) => host.copyFiles(f.filter((x) => fs.existsSync(x))).ca
 handle('paste-back', async (t) => { await clipboard.writeText(t); await setOpen(false); try { await host.pasteBack(ctx.hwnd); return true; } catch { return false; } });
 handle('undo', async () => { const u = lastUndo; lastUndo = null; if (u) for (const [a, b] of u) await fsp.rename(a, b); return true; });
 handle('drag', async (files) => { const f = files.filter((x) => fs.existsSync(x)); if (!f.length) return; let ic = await app.getFileIcon(f[0], { size: 'large' }).catch(() => null); if (!ic || ic.isEmpty()) ic = nativeImage.createFromPath(path.join(root, 'assets/icon.png')).resize({ width: 48 }); pinned = true; win.webContents.startDrag({ file: f[0], files: f, icon: ic }); pinned = false; });
-handle('hello', () => { const fresh = up?.works() ?? null; const met = prefs.met; prefs.met = true; savePrefs(); return { met, fresh, mac: isMac, screenOk: !isMac || systemPreferences.getMediaAccessStatus('screen') === 'granted', accent: accent(), timers: prefs.timers, side: prefs.side, y: prefs.y, home: prefs.home, bar: isMac && prefs.home === 'top' ? home().workArea.y - home().bounds.y : 0, screen: [home().bounds.width, home().bounds.height], song: isle.state().song, front: isle.state().front, cover: isle.state().cover, grip: isle.state().grip, room: strip ? roomHeight() : 0, icons: icons, settings: isle.settings() }; });
+handle('hello', () => { const fresh = up?.works() ?? null; const met = prefs.met; prefs.met = true; savePrefs(); return { met, fresh, mac: isMac, screenOk: !isMac || systemPreferences.getMediaAccessStatus('screen') === 'granted', accent: accent(), timers: prefs.timers, side: prefs.side, y: prefs.y, home: prefs.home, bar: isMac && prefs.home === 'top' ? home().workArea.y - home().bounds.y : 0, screen: [home().bounds.width, home().bounds.height], song: isle.state().song, front: isle.state().front, cover: isle.state().cover, grip: isle.state().grip, held: isle.state().held, room: strip && !gaming() ? roomHeight() : 0, icons: icons, settings: isle.settings() }; });
 for (const [ch, fn] of Object.entries(isle.calls)) handle(ch, ch === 'set' ? async (a) => { const r = await fn(a); room(); return r; } : fn);
 /** The mirror. The camera is only on while it is showing, and nothing is ever saved or sent. */
 handle('camera', async () => (isMac ? systemPreferences.askForMediaAccess('camera').catch(() => false) : systemPreferences.getMediaAccessStatus('camera') !== 'denied'));
@@ -409,35 +422,42 @@ function keepFresh() {
 }
 handle('update', async (what) => { if (!up) return { version: null, on: false }; if (what === 'restart' && up.info().ready) { again(); return up.info(); } if (what === 'page') { const f = page(); if (f) shell.openExternal(f.replace(/\/latest\/download\/?$/, '')); return up.info(); } return what === 'check' ? up.check() : up.info(); });
 
+/** The shortcuts. They are given back while a game is in front, because Ctrl, Alt and Space are pressed all the time there. */
+let ready = false, keyed = false, hourT = null;
+function keys(on) {
+  if (!ready || TEST || on === keyed) return; keyed = on; if (!on) return globalShortcut.unregisterAll();
+  openKey = (isMac ? ['Command+Shift+Space', 'Control+Alt+Space'] : ['Control+Alt+Space', 'Control+Shift+Space', 'Control+Alt+M']).find((k) => globalShortcut.register(k, () => { win.showInactive(); say('toggle'); }));
+  globalShortcut.register('CommandOrControl+Alt+S', async () => { const r = await snip('area'); if (!r.nothing) say('deliver', r); });
+  globalShortcut.register('CommandOrControl+Alt+V', () => { win.showInactive(); say('toggle', 'clips'); }); globalShortcut.register('CommandOrControl+Alt+Z', async () => say('said', await isle.undoLatest()));
+}
 let openKey = null;   // the first of the opening shortcuts that no other app has taken
 function trayMenu() {
   const login = app.getLoginItemSettings().openAtLogin;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Mote', ...(openKey ? { accelerator: openKey, registerAccelerator: false } : {}), click: () => { win.showInactive(); say('toggle'); } }, { type: 'separator' },
     { label: 'Live at the top of the screen', type: 'radio', checked: prefs.home === 'top', click: () => { isle.calls.set({ k: 'home', v: 'top' }); place(); } }, { label: 'Live on the side', type: 'radio', checked: prefs.home !== 'top', click: () => { isle.calls.set({ k: 'home', v: 'side' }); place(); } }, { type: 'separator' },
-    { label: 'Hide for an hour', click: () => { hiddenByHand = true; win.hide(); barWin?.hide(); setTimeout(() => { hiddenByHand = false; win?.showInactive(); bar(); }, 36e5); } }, { label: 'Show Mote', click: () => { hiddenByHand = false; win.showInactive(); bar(); } },
+    { label: 'Hide for an hour', click: () => { hiddenByHand = true; win.hide(); barWin?.hide(); clearTimeout(hourT); hourT = setTimeout(() => { if (!hiddenByHand) return; hiddenByHand = false; if (!gaming()) win?.showInactive(); bar(); }, 36e5); } }, { label: 'Show Mote', click: () => { hiddenByHand = false; win.showInactive(); bar(); aside(); } },
     ...(app.isPackaged || process.env.MOTE_APP ? [{ label: isMac ? 'Open at login' : 'Start with Windows', type: 'checkbox', checked: login, click: (i) => { app.setLoginItemSettings({ openAtLogin: i.checked }); } }] : []),
     { type: 'separator' }, { label: 'Quit Mote', role: 'quit' },
   ]));
 }
 app.whenReady().then(async () => {
-  try { Object.assign(prefs, JSON.parse(fs.readFileSync(prefsFile(), 'utf8'))); } catch {}
-  isle.begin({ say, prefs, savePrefs, describe, quiet: true, busy: () => ai.rest(), bar: () => bar() });   // the window asks for its settings as soon as it opens, so they must be there first
+  Object.assign(prefs, readPrefs());
+  isle.begin({ say, prefs, savePrefs, describe, quiet: true, busy: () => ai.rest(), bar: () => { aside(); bar(); } });   // the window asks for its settings as soon as it opens, so they must be there first
   session.defaultSession.setPermissionRequestHandler((w, what, cb, d) => cb(w === win?.webContents && !(d.mediaTypes ?? []).includes('audio') && (what === 'media' || (what === 'display-capture' && prefs.look === 'glass'))));   // the camera for the mirror, the picture behind the glass, and nothing else
   // Copy, paste and undo need to exist in a menu on a Mac. Reload, close and the rest of the usual menu have no place in an island.
   Menu.setApplicationMenu(isMac ? Menu.buildFromTemplate([{ label: 'Mote', submenu: [{ role: 'quit', accelerator: '' }] }, { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] }]) : null);
   mail.begin(prefs, savePrefs); createWindow(); watchPointer(); host.warmUp(); if (prefs.hideShare || prefs.look === 'glass') win.setContentProtection(true);
-  if (!TEST || process.env.MOTE_LIVE) win.webContents.once('did-finish-load', () => isle.begin({ say, prefs, savePrefs, describe, busy: () => ai.rest(), bar: () => bar() })); else isle.begin({ say, prefs, savePrefs, describe, quiet: true });
+  if (!TEST || process.env.MOTE_LIVE) win.webContents.once('did-finish-load', () => isle.begin({ say, prefs, savePrefs, describe, busy: () => ai.rest(), bar: () => { aside(); bar(); } })); else isle.begin({ say, prefs, savePrefs, describe, quiet: true });
   const im = nativeImage.createFromPath(path.join(root, isMac ? 'assets/trayTemplate.png' : 'assets/icon.png')); tray = new Tray(im.resize({ width: isMac ? 18 : 32 })); tray.setToolTip('Mote'); trayMenu(); tray.on('click', () => { win.showInactive(); say('toggle'); });
-  if (!TEST) { openKey = (isMac ? ['Command+Shift+Space', 'Control+Alt+Space'] : ['Control+Alt+Space', 'Control+Shift+Space', 'Control+Alt+M']).find((k) => globalShortcut.register(k, () => { win.showInactive(); say('toggle'); })); trayMenu(); globalShortcut.register('CommandOrControl+Alt+S', async () => { const r = await snip('area'); if (!r.nothing) say('deliver', r); });
-    globalShortcut.register('CommandOrControl+Alt+V', () => { win.showInactive(); say('toggle', 'clips'); }); globalShortcut.register('CommandOrControl+Alt+Z', async () => say('said', await isle.undoLatest())); }
+  ready = true; keys(!gaming()); trayMenu();
   for (const t of prefs.timers) armTimer(t);
   if (!TEST) { keepFresh(); room(); }
   if (!TEST) setTimeout(() => host.installedApps().catch(() => {}), 2500);   // read early, so the first thing typed never waits for it
   powerMonitor.on('resume', () => { for (const t of [...prefs.timers]) armTimer(t); });   // clocks drift while the computer sleeps
   sweep(false);
   if (isMac) systemPreferences.subscribeNotification('AppleColorPreferencesChangedNotification', () => say('accent', accent())); else systemPreferences.on('accent-color-changed', () => say('accent', accent()));
-  for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => { screens.clear(); place(); room(); bar(); });
+  for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, () => { screens.clear(); place(); bar(); roomSoon(); });
   if (TEST) (await import(`../../test/${path.basename(TEST)}.mjs`)).default({ stop: (j) => jobs.get(j)?.abort(), win, runAction, suggest, useTool, describe, nativeTheme, app, look, isle, say, prefs, place }).catch((e) => { console.error(e); app.exit(1); });
 });
 let leaving = false;

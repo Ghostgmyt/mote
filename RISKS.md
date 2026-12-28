@@ -184,3 +184,20 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 22 | The see-through look costs too much while the island is small | It takes 24 by 4 dots of what is behind it, in its own helper, and nothing at all in full-screen apps | Timed: 15 ms each |
 | 23 | Words on the see-through bar vanish on a bright wallpaper | They turn dark | Drawn over a bright and a dark one |
 | 24 | A song that starts in Mote's first seconds is forgotten | The practice drawing now puts back the song that is on at that moment. This was a real bug | Tested |
+
+## Games, the bar and the last look through all the code (28 December, version 0.8.0)
+| | What could happen | What Mote does | Checked |
+|---|---|---|---|
+| 1 | It opens while a game is on: the pointer at the top, Claude asking, something being dragged, a song, a message | While a game or film fills the screen its window is taken off the screen, so nothing can open | Tested, and with a pretend game on the real screen |
+| 2 | Ctrl, Alt and Space pressed in a game open it | The shortcuts are given back while a game is in front | In the code, not tested with a real game |
+| 3 | A game in a window, or one that keeps its frame, is not seen as a game | If it hides or locks the pointer, Mote does not react to it | Rule tested |
+| 4 | A message or launcher takes the front for a moment and Mote thinks the game is over | It looks whether the game still fills the screen, and waits about a second | Tested by switching quickly |
+| 5 | Something that mattered came during the game and is lost | It waits and is shown a moment after | Tested |
+| 6 | A timer is missed because of a game | A timer is the one thing that still shows, small, then goes again | Tested |
+| 7 | An empty strip above the open island | The tabs stand in the bar itself, and without the bar no room is kept for it | Tested, photographed |
+| 8 | The glass looks cut off beside the bar | One shape with soft curves, in the bar's own shade | Photographed on the real screen |
+| 9 | A faint line of wallpaper under the bar at 125% | Bar and free strip are whole dots of the screen | Measured: 38 of 38 |
+| 10 | A game changes the size of the screen and the windows are rearranged in the middle of it | The strip is only touched once the game is over | In the code |
+| 11 | The computer goes off while settings are saved, and all are lost | Written beside the old file, then swapped, with a good copy kept | Tested |
+| 12 | Somebody presses Send, clicks elsewhere, and the email is quietly not sent. This was a real bug | It is sent all the same, once, and a failure is shown with the words kept | Tested |
+| 13 | A meeting in two days says Tomorrow. This was a real bug | It says the day | In the code |

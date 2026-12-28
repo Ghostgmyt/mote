@@ -14,7 +14,7 @@ public class Room : NativeWindow {
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
   uint msg, born; bool on; int want; Timer t; Process owner;
   ABD D(){ var d=new ABD(); d.Size=Marshal.SizeOf(typeof(ABD)); d.H=Handle; d.Msg=msg; d.Edge=1; return d; }
-  void Put(){ var d=D(); int h=(int)Math.Round(want*GetDpiForSystem()/96.0); d.Rc.L=0; d.Rc.T=0; d.Rc.Rt=GetSystemMetrics(0); d.Rc.B=h; SHAppBarMessage(2,ref d); d.Rc.B=d.Rc.T+h; SHAppBarMessage(3,ref d); Console.Out.WriteLine("strip "+d.Rc.T+" to "+d.Rc.B); Console.Out.Flush(); }
+  void Put(){ var d=D(); int h=(int)Math.Round(want*GetDpiForSystem()/96.0,MidpointRounding.AwayFromZero); d.Rc.L=0; d.Rc.T=0; d.Rc.Rt=GetSystemMetrics(0); d.Rc.B=h; SHAppBarMessage(2,ref d); d.Rc.B=d.Rc.T+h; SHAppBarMessage(3,ref d); Console.Out.WriteLine("strip "+d.Rc.T+" to "+d.Rc.B); Console.Out.Flush(); }
   public Room(int h, int pid){ want=h; CreateHandle(new CreateParams{ Caption="Mote room", Style=unchecked((int)0x80000000), ExStyle=0x80|0x08000000 }); msg=RegisterWindowMessage("MoteRoom"); born=RegisterWindowMessage("TaskbarCreated"); var d=D(); SHAppBarMessage(0,ref d); on=true; Put();
     try { if(pid!=0) owner=Process.GetProcessById(pid); } catch { End(); return; }
     t=new Timer{ Interval=700 }; t.Tick+=(s,e)=>{ if(owner!=null && owner.HasExited) End(); }; t.Start();

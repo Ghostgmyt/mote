@@ -55,12 +55,12 @@ async function pickFav(pane) {
 }
 
 // ---------- Today ----------
-let devices = { at: 0, list: [] };
+let devices = { at: 0, list: [] }; const dayName = (t, n) => (new Date(t).toDateString() === new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1).toDateString() ? 'Tomorrow' : new Date(t).toLocaleDateString([], { weekday: 'long' }));
 async function today(pane) {
   const d = await api.call('today'), n = new Date(), kids = [], more = [], tick = [];
   for (const e of d.events.filter((e) => !e.allDay || new Date(e.start).toDateString() === n.toDateString()).slice(0, 3)) {
     const m = Math.ceil((e.start - n) / 6e4), left = Math.ceil((e.end - n) / 6e4), other = new Date(e.start).toDateString() !== n.toDateString(), long = (x) => (x >= 60 ? `${Math.floor(x / 60)}h ${x % 60}m` : `${x}m`), t = el('div', 'txt'), b = el('b', 'cut', e.title); b.dir = 'auto';
-    t.append(el('small', '', e.allDay ? 'All day' : m > 0 ? `${kids.length ? '' : 'Up next · '}in ${long(m)}` : `Now · ${long(left)} left`), b); if (!e.allDay) t.append(el('span', '', `${other ? 'Tomorrow, ' : ''}${hm(e.start)} – ${hm(e.end)}`)); const w = well(el('i', 'strip'), t); w.classList.add('meet');
+    t.append(el('small', '', e.allDay ? 'All day' : m > 0 ? `${kids.length ? '' : 'Up next · '}in ${long(m)}` : `Now · ${long(left)} left`), b); if (!e.allDay) t.append(el('span', '', `${other ? `${dayName(e.start, n)}, ` : ''}${hm(e.start)} – ${hm(e.end)}`)); const w = well(el('i', 'strip'), t); w.classList.add('meet');
     if (e.join) { const j = btn('', () => { api.call('join', e.join); ui.hide(); }, m < 15 ? 'go' : ''); j.append(svg('video'), document.createTextNode('Join')); w.append(j); } kids.push(w);
   }
   if (!kids.length) { const t = el('div', 'txt'); t.append(el('b', '', d.has ? (d.errors ? 'Your calendar did not answer' : 'No more meetings coming up') : 'See your next meeting here')); const w = well(svg('calendar'), t); if (!d.has) w.append(btn('Connect', () => ui.tab('settings', 'calendar'))); kids.push(w); }
@@ -111,7 +111,7 @@ async function settings(pane) {
   g.append(line('Weather', s.weather ? 'From Open-Meteo, a free service. Only the city is sent, never where you really are.' : '', onoff(s, 'weather', 'Weather')));
   if (s.weather) g.append(cityLine(s));
   if (s.home === 'top') g.append(line('Open when I rest the pointer at the top', '', onoff(s, 'hover', 'Open when I rest the pointer at the top')));
-  if (!s.mac && s.home === 'top' && s.stay === 'always') g.append(line('Make room for it, like a Mac', 'A slim black bar beside the island, with your app, the battery and the time. Your windows start below it, so their tabs are never covered.', onoff(s, 'room', 'Make room for it, like a Mac')));
+  if (!s.mac && s.home === 'top' && s.stay === 'always') g.append(line('Make room for it, like a Mac', 'A slim bar beside the island, with your app, the battery and the time. Your windows start below it, so their tabs are never covered.', onoff(s, 'room', 'Make room for it, like a Mac')));
   if (!s.mac) {
     g.append(line('Alerts in the island', { off: 'Notifications are not read.', phone: 'Only what Phone Link passes on from your phone.', apps: 'Only the apps you choose.', all: 'Every app.' }[s.alerts], seg(s, 'alerts', [['off', 'Off'], ['phone', 'Phone'], ['apps', 'Choose'], ['all', 'All']])));
     if (s.alerts !== 'off' && s.muted) g.append(line('Notifications are off in Windows', 'Nothing can arrive until you turn them on there.', btn('Open Windows settings', () => { api.call('alert-settings'); ui.hide(); })));

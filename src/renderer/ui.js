@@ -14,6 +14,8 @@ $('back').append(BACK);
 let W = 380, home = 'top', tab = 'home', glance = false, linked = false, holding = false, down = false, later = [];
 /** Runs something that redraws, but never while a button is held down: the thing being pressed would be gone before it was let go, and the press would be lost. */
 const whenUp = (f) => { if (down) later.push(f); else f(); };
+/** A game or a film fills the screen. Nothing opens by itself then. */
+const quietNow = () => isle.live.cover === 2;
 const letGo = () => { if (!down) return; setTimeout(() => { down = false; const l = later; later = []; for (const f of l) f(); }); };
 /** The same, for something that was already on its way when the button went down. */
 const handsOff = () => (down ? new Promise((r) => later.push(r)) : null);
@@ -32,7 +34,7 @@ function moveMarks() { if (sel) sel.style.transform = `translateY(${selY.x.toFix
 let lastSmall = ''; const tellSmall = () => { const m = isle.now(), b = isle.live.glass && ['compact', 'lip'].includes(m) ? isle.box() : null, k = b ? [b.x, b.y, b.w, b.h].map(Math.round).join() : ''; if (k !== lastSmall) { lastSmall = k; api.send('small', b && m === 'compact' ? b : null); } };
 function layout() { isle.draw(); tellSmall(); moveMarks(); tellHits(isle.now() !== 'tucked' ? [isle.box(), isle.bubble()].filter(Boolean) : gripped() ? [{ x: isle.TOP_W / 2 - 250, y: 0, w: 500, h: 8 }] : []); }
 /** A window that was pulled up to the top of the screen, but not maximised, has its resize handle exactly where people reach for Mote. There, the middle of that strip belongs to Mote, or they would grab the window instead. */
-function gripped() { return top_() && isle.live.cover === 1 && !!isle.live.grip; }
+function gripped() { return top_() && isle.live.cover === 1 && !!isle.live.grip && !isle.live.held; }
 addEventListener('pointerdown', (e) => { if (!open && !feeding && !e.button && isle.now() === 'tucked' && gripped()) show(); });
 onFrame(layout);
 new ResizeObserver(() => { const h = Math.min(H - 24, inner.offsetHeight); if (h !== tall) { tall = h; isle.setTall(h); wake(); } }).observe(inner, { box: 'border-box' });   // with its edges: room above the content counts too
@@ -60,7 +62,7 @@ function go2(id, arg) {
   if (id !== 'ask') drill = null; tab = id; inner.dataset.tab = id; drawTabs(); mood(); const a = id === 'ask'; showField(); held.hidden = !a || !has(); $('under').hidden = id !== 'clips'; viewBox.hidden = !usesList(); $('pane').hidden = usesList() || id === 'home'; $('home').hidden = id !== 'home'; paintHome(); hint(); if (id === 'home') { home1.fresh(); if (dir) anim($('home'), { opacity: 0, transform: `translateX(${dir * 14}px)` }, 300); isle.beat(); } else if (usesList()) { if (id === 'ask' && keeps() && kept) { if (viewBox.firstElementChild !== kept) viewBox.replaceChildren(kept); if (dir) anim(kept, { opacity: 0, transform: `translateX(${dir * 14}px)` }, 300); } else { list = null; go(dir); } if (!glance) q.focus({ preventScroll: true }); } else pane(arg, dir);
 }
 let paneSeq = 0;
-const mine = { claude: (p) => claudePane(p), send: (p) => sendPane(p), mirror: (p) => home1.mirror(p, onLeave), mail: async (p) => { const off = await mailPane(p, { input, items, ui: { pin, run: (id, inp, opt) => quiet(id, inp, opt, () => {}), tab: (t, a) => go2(t, a), clear: () => { input = {}; items = []; hold(); go2('mail'); }, pick: async () => { const f = await api.call('pick'); if (f) { const was = tab; await give({ files: f }, { eat: false }); tab = was; go2('mail'); } }, sent: (t, flew) => { if (flew) isle.glow('#30d158'); reset(false); hide(); tell(t, 3600, flew ? 'check' : 'envelope'); } } }); onLeave(off); } };
+const mine = { claude: (p) => claudePane(p), send: (p) => sendPane(p), mirror: (p) => home1.mirror(p, onLeave), mail: async (p) => { const off = await mailPane(p, { input, items, ui: { pin, run: (id, inp, opt) => quiet(id, inp, opt, () => {}), tab: (t, a) => go2(t, a), clear: () => { input = {}; items = []; hold(); go2('mail'); }, pick: async () => { const f = await api.call('pick'); if (f) { const was = tab; await give({ files: f }, { eat: false }); tab = was; go2('mail'); } }, failed: (t) => tell(`${t} Your words are kept in Email.`, 6000, 'x'), sent: (t, flew, gone) => { if (flew) isle.glow('#30d158'); if (gone && open) return; if (!gone) { reset(false); hide(); } tell(t, 3600, flew ? 'check' : 'envelope'); } } }); onLeave(off); } };
 async function sendPane(p) { if (has() && input.files) return p.append(await sendCard(input, items)); p.append(await sendCard(null)); }
 async function pane(arg, dir = 0) {
   const my = ++paneSeq, t = tab, draft = el('div'), real = $('pane'); const make = mine[t] ?? PANES[t]; if (!make) return; leave();
@@ -246,7 +248,7 @@ function finish(r, title) {
   if (tab !== 'ask') go2('ask'); screenState = 'done'; seq++; list = null; rows = [];
   const b = el('div', r.error ? 'bad' : ''), h = el('div', 'head'), acts = el('div', 'acts'); h.setAttribute('role', 'status');
   h.append((r.error ? X : CHECK).cloneNode(true), el('span', '', r.error ? 'Could not do that' : r.color ? 'Picked and copied' : r.text && !r.items ? r.did ?? title ?? 'Done' : 'Done')); b.append(h);
-  if (r.error) { b.append(el('div', 'text', r.error)); acts.append(btn('Try something else', () => go(-1), true)); } else if (open) 
+  if (r.error) { b.append(el('div', 'text', r.error)); acts.append(btn('Try something else', () => go(-1), true)); }
   if (r.color) { const a = el('div', 'answer'), s = el('div', 'swatch'), d = el('div'); s.style.background = r.color; d.append(el('b', '', r.color)); a.append(s, d); b.append(a); }
   if (r.items) {
     for (const f of r.items) { const c = el('button', 'file'), w = el('div', 'what'); w.append(el('b', '', f.name), el('span', '', f.was ? `${f.size}, was ${f.was}` : f.size)); c.append(thumbs([f]), w); c.draggable = true; c.title = 'Click to open, or drag it anywhere'; c.onclick = () => api.send('open-file', f.path); c.ondragstart = (e) => { e.preventDefault(); dragOut([f.path]); }; b.append(c); }
@@ -289,7 +291,7 @@ addEventListener('dragenter', (e) => { e.preventDefault(); if (!own) feed(true);
 addEventListener('dragover', (e) => { e.preventDefault(); if (own) return; e.dataTransfer.dropEffect = 'copy'; feed(true); if (!open) aimZone(e.clientX, e.clientY); clearTimeout(feedT); feedT = setTimeout(() => feed(holding), 300); });
 // 1: something is being carried up the screen, so show where to bring it. 2: it is close, so open the three places to drop it. 0: let go.
 let calling = false;
-api.on('dragging', (on) => { on = +on; holding = on === 2; if (own || !top_()) return; if (on === 2) { if (calling) { calling = false; isle.endPeek(); } feed(true); } else if (on === 1) { if (!open && !feeding && !job && isle.live.cover !== 2) { calling = true; isle.peek([sym('inbox'), words('Drop it up here')], { ms: 20000, width: 214, height: 52, urgent: true }); } } else { if (calling) { calling = false; isle.endPeek(); isle.refresh(); } feedT = setTimeout(() => feed(false), 250); } });
+api.on('dragging', (on) => { on = +on; holding = on === 2; if (own || !top_() || (on && quietNow() && !isle.live.mac)) return; if (on === 2) { if (calling) { calling = false; isle.endPeek(); } feed(true); } else if (on === 1) { if (!open && !feeding && !job) { calling = true; isle.peek([sym('inbox'), words('Drop it up here')], { ms: 20000, width: 214, height: 52, urgent: true }); } } else { if (calling) { calling = false; isle.endPeek(); isle.refresh(); } feedT = setTimeout(() => feed(false), 250); } });
 addEventListener('drop', async (e) => {
   e.preventDefault(); const z = open && tab === 'shelf' ? 'keep' : zone, d = e.dataTransfer, files = [...d.files].map((f) => api.pathOf(f)).filter(Boolean), url = d.getData('text/uri-list').split('\n').find((l) => /^https?:/.test(l))?.trim(), text = d.getData('text/plain').trim(); holding = false; clearTimeout(feedT); feeding = false; aimZone(null); const calm = () => { if (!open) { isle.go('compact'); isle.rest(); } };
   if (z === 'keep' && files.length) { const l = await api.call('shelf-add', files); if (open) return redraw(); isle.go('compact'); const n = l.find((x) => x.path === files[0]); return isle.peek([...(n?.thumb ? [Object.assign(el('img', 'pic'), { src: n.thumb, alt: '' })] : [sym('inbox')]), words(files.length > 1 ? `${files.length} files on your shelf` : `${n?.name ?? 'File'} is on your shelf`, 'Open the island to pick it up')], { ms: 2600, urgent: true, click: () => show(true, { on: 'shelf' }) }); }
@@ -331,10 +333,10 @@ function hover(p) {
     clearTimeout(dwellT); if (inside(p, 18)) { been = true; clearTimeout(leaveT); leaveT = null; return; } if (feeding || own || leaveT || (!glance && (!been || prefs.leave === false))) return;
     const go = () => { leaveT = null; if (!open || feeding || own) return; if (glance ? job : occupied()) { if (!glance) leaveT = setTimeout(go, 900); return; } hide(); }; leaveT = setTimeout(go, glance ? 340 : 1100); return;
   }
-  const can = prefs.hover !== false && isle.live.cover !== 2 && !feeding && (over ? mode !== 'peek' : at); if (!over && !at) spent = false;
+  const can = prefs.hover !== false && !quietNow() && !isle.live.held && !feeding && (over ? mode !== 'peek' : at); if (!over && !at) spent = false;
   if (!can || spent) { clearTimeout(dwellT); dwellAt = null; return; }
   // No hand is ever quite still, so small movements along the edge still count as resting.
-  if (dwellAt && Math.hypot(p.x - dwellAt.x, p.y - dwellAt.y) < (at ? 40 : 7)) return; dwellAt = p; clearTimeout(dwellT); dwellT = setTimeout(() => { dwellAt = null; if (!open && !feeding && !spent) show(true, { focus: false }); }, !top_() ? 320 : isle.live.cover ? (isle.live.grip ? 110 : 300) : 170);
+  if (dwellAt && Math.hypot(p.x - dwellAt.x, p.y - dwellAt.y) < (at ? 40 : 7)) return; dwellAt = p; clearTimeout(dwellT); dwellT = setTimeout(() => { dwellAt = null; if (!open && !feeding && !spent && !quietNow() && !isle.live.held) show(true, { focus: false }); }, !top_() ? 320 : isle.live.cover ? (isle.live.grip ? 110 : 300) : 170);
 }
 api.on('press', () => { if (!open && isle.live.cover && !gripped()) { spent = true; clearTimeout(dwellT); dwellAt = null; } });
 api.on('pointer', hover);
@@ -357,7 +359,7 @@ function flow(L) {
 api.on('recording', (on) => { recording = on; isle.live.recording = on ? Date.now() : null; isle.refresh(); clock(); });
 let tick; const clock = () => { clearInterval(tick); const run = () => { const t = timers.filter((x) => x.end > Date.now()).sort((a, b) => a.end - b.end)[0], had = isle.live.timer?.id; isle.live.timer = t ?? null; if (had !== t?.id) isle.refresh(); isle.tick(); if (!t && !recording) clearInterval(tick); }; run(); if (timers.length || recording) tick = setInterval(run, 500); };
 api.on('timers', (t) => { timers = t; setTimers(t); clock(); if (tab === 'today') redraw(); if (open && tab === 'home') paintHome(); });
-api.on('timer-done', (t) => { isle.glow('#ff9f0a'); if (open) hide(); isle.peek([sym('timer'), words(t.label || 'Time is up', t.label ? 'Time is up' : 'Your timer has finished')], { ms: 12000, urgent: true, click: () => isle.endPeek() }); });
+api.on('timer-done', (t) => { isle.glow('#ff9f0a'); if (open) hide(); isle.peek([sym('timer'), words(t.label || 'Time is up', t.label ? 'Time is up' : 'Your timer has finished')], { ms: 12000, urgent: true, ring: true, click: () => isle.endPeek() }); });
 
 const pic = (src) => Object.assign(el('img', 'pic'), { src, alt: '' });
 // What was pressed a moment ago counts until the computer has said so too. If it never does, the button goes back to the truth.
@@ -377,9 +379,10 @@ function song(s) {
 { const c = document.createElement('canvas'), n = 96; c.width = c.height = n; const x = c.getContext('2d'), d = x.createImageData(n, n); for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 5; } x.putImageData(d, 0, 0); document.documentElement.style.setProperty('--grain', `url(${c.toDataURL()})`); }
 const ready = [];   // pictures decoded before they are needed, so opening never waits for them
 let songT, soon = null;
-api.on('cover', (c) => { isle.live.cover = c; if (c === 2 && isle.now() !== 'open') isle.endPeek(); isle.refresh(); });
-api.on('dots', (d) => isle.dots(d)); api.on('grip', (g) => { isle.live.grip = g; lastHits = ''; wake(); });
-api.on('room', (h) => { if (isle.live.room === h) return; if (open) hide(); isle.live.room = h; isle.resettle(); isle.refresh(); });
+let catchT; api.on('cover', (c) => { const was = isle.live.cover; if (c === was) return; isle.live.cover = c; clearTimeout(catchT); if (c === 2) { clearTimeout(dwellT); dwellAt = null; if (open && glance) hide(); else if (!open) { isle.endPeek(); if (feeding) feed(false); } } isle.refresh(); if (was === 2) catchT = setTimeout(() => { if (open || quietNow()) return; if (asks.length) show(true, { on: 'claude', focus: false }); else isle.catchUp(); }, 1500); });
+api.on('dots', (d) => isle.dots(d)); api.on('grip', (g) => { isle.live.grip = g.grip; isle.live.held = g.held; if (g.held) clearTimeout(dwellT); lastHits = ''; wake(); });
+const whole = (h) => Math.round(h * devicePixelRatio) / devicePixelRatio;   // whole dots of the screen, exactly as high as the bar
+api.on('room', (r) => { const h = whole(r); if (isle.live.room === h) return; if (open) hide(); isle.live.room = h; isle.resettle(); isle.refresh(); });
 api.on('notch', (n) => { isle.live.notch = n; isle.refit(); isle.refresh(); });
 api.on('alert', (a) => { if (!open) isle.peek([sym('bell'), words(a.title, a.text || a.app), ...(a.eta ? [el('span', 'eta', a.eta)] : [])], { ms: 5200, width: 400 }); });
 api.on('soon', (e) => { soon = e; if (open) return redraw(); const b = e.join ? [btn('Join', (x) => { x.stopPropagation(); api.call('join', e.join); isle.endPeek(); })] : []; b[0]?.classList.add('go'); isle.peek([sym('calendar'), words(e.title, `In ${e.mins} min`), ...b], { ms: 9000, width: 400, click: () => show(true, { on: 'today' }) }); });
@@ -423,13 +426,13 @@ function light(st, now = false) {
 }
 api.on('claude', ({ list: l, event: e }) => {
   runs = l; asks = l.filter((s) => s.state === 'asking'); mood(); if (open && tab === 'claude') redraw(); if (!e) return;
-  if (e.kind === 'ask') { isle.glow('#ff9f0a'); if (open) { if (tab !== 'claude' && !job && !q.value) go2('claude'); } else { isle.endPeek(); show(true, { on: 'claude', focus: false }); } }
+  if (e.kind === 'ask') { isle.glow('#ff9f0a'); if (open) { if (tab !== 'claude' && !job && !q.value) go2('claude'); } else if (!quietNow()) { isle.endPeek(); show(true, { on: 'claude', focus: false }); } }
   if (e.kind === 'settled' && !asks.length && open && glance && tab === 'claude') setTimeout(() => { if (glance && !asks.length) hide(); }, 700);
   if (e.kind === 'done') { if (!open) { isle.glow('#30d158'); isle.peek([sym('check'), words(`${e.name} is finished`, e.text)], { ms: 6000, width: 430, click: () => show(true, { on: 'claude' }) }); } }
 });
 
 const greet = async (n = 0) => { try { return await api.call('hello'); } catch (e) { if (n > 40) throw e; await new Promise((r) => setTimeout(r, 150)); return greet(n + 1); } };   // never left half drawn because the app was a moment slower
-const hi = await greet(); isle.useIcons(hi.icons); isle.useBehind(() => api.call('behind')); prefs = hi.settings; linked = !!prefs.claude; isle.live.mac = hi.mac; isle.live.cover = hi.cover; isle.live.grip = hi.grip; isle.live.room = hi.room ?? 0; isle.live.front = hi.front ?? ''; timers = hi.timers; setTimers(timers);
+const hi = await greet(); isle.useIcons(hi.icons); isle.useBehind(() => api.call('behind')); prefs = hi.settings; linked = !!prefs.claude; isle.live.mac = hi.mac; isle.live.cover = hi.cover; isle.live.grip = hi.grip; isle.live.held = !!hi.held; isle.live.room = whole(hi.room ?? 0); isle.live.front = hi.front ?? ''; timers = hi.timers; setTimers(timers);
 $('gear').replaceChildren(isle.svg('settings')); { const m = isle.svg('search'); m.classList?.add('mag'); $('back').after(m); } $('note').replaceChildren(isle.svg('note')); delete $('tabs').dataset.has; live = true; for (const [i, n, t, u] of [[0, 'wand-sparkles', 'Change', 'Convert, edit, print'], [1, 'send', 'Send', 'To any device'], [2, 'inbox', 'Shelf', 'Keep it handy']]) zones[i].append(isle.svg(n), el('b', '', t), el('small', '', u));
 attach({ redraw, hide, give, tell: (t, ic) => tell(t, 2600, ic), tab: (t, a) => { pin(); go2(t, a); }, dragOut, pin, focused: () => open && !glance });
 attachCards({ stop: () => { if (job) api.send('stop', job); }, thumb: () => $('pane').querySelector('.pics img') ?? held.querySelector('.pics img'), run: quiet, finish: (r) => { drill = null; r.stopped ? go(-1) : finish(r, 'Send'); }, start, hide, tab: (t, a) => { pin(); go2(t, a); }, sent: () => { isle.glow('#30d158'); setTimeout(() => { if (tab === 'send') { hide(); reset(); } }, 1500); }, clear: () => { reset(false); go2('send'); }, pick: async () => { const f = await api.call('pick'); if (f) { await give({ files: f }); go2('send'); } } });

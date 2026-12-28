@@ -17,14 +17,14 @@ function start() {
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
       if (!line.startsWith('{')) continue;
-      const m = JSON.parse(line), w = waiting.get(m.id);
+      let m; try { m = JSON.parse(line); } catch (e) { console.error('helper line', e.message); continue; } const w = waiting.get(m.id);
       if (!w) continue;
       waiting.delete(m.id); clearTimeout(w.t);
       m.ok ? w.res(m.value) : w.rej(new Error(m.error));
     }
   });
   const me = child, gone = () => { if (child && child !== me) return; child = null; buf = ''; for (const w of waiting.values()) { clearTimeout(w.t); w.rej(new Error('The system helper stopped')); } waiting.clear(); };
-  child.on('error', gone); child.on('exit', gone);
+  child.on('error', gone); child.on('exit', gone); child.stdin.on('error', () => {}); child.stderr.on('data', () => {});   // it may go away at any moment, and a full pipe would stop it
 }
 
 export function ask(cmd, args = {}, timeout = 15000) {

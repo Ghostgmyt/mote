@@ -13,6 +13,12 @@ Ok 'a game without a frame is' ([V]::Full(-1778384896, $false, 'UnrealWindow', (
 Ok 'a film in the browser is' ([V]::Full(0x16030000, $false, $cls, (Box 0 0 1920 1080), $m))
 Ok 'a Store app in full screen is' ([V]::Full(0x14CF0000, $false, 'ApplicationFrameWindow', (Box 0 0 1920 1080), $m))
 Ok 'a maximised Store app is not' (-not [V]::Full(0x15CF0000, $true, 'ApplicationFrameWindow', (Box -9 -9 1929 1089), $m))
+Ok 'a pointer that may go everywhere is not fenced in' (-not [V]::Fenced((Box 0 0 1920 1080), 0, 0, 1920, 1080))
+Ok 'nor one on two screens' (-not [V]::Fenced((Box -1920 0 1920 1080), -1920, 0, 1920, 1080))
+Ok 'a game that locks it in the middle is noticed' ([V]::Fenced((Box 960 540 961 541), 0, 0, 1920, 1080))
+Ok 'and one that keeps it in a window' ([V]::Fenced((Box 200 100 1700 1000), 0, 0, 1920, 1080))
+for ($i = 0; $i -lt 5; $i++) { $now = [V]::Cover(0); Start-Sleep -Milliseconds 120 }
+Ok "right now: cover $now, mouse taken $([V]::Held)" ($now -in 0, 1, 2)
 "DONE cover: $good good, $bad bad"
 if ($Wait) { $end = (Get-Date).AddMinutes(9); while ((Get-Date) -lt $end) { $h = (Get-Process $Wait -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).MainWindowHandle; $f = [Q.F]::GetForegroundWindow(); if ($h -and $f -eq $h) { "with $Wait in front Mote sees: $([V]::Cover(0))  (1 = opens, 2 = stays away)"; exit }; Start-Sleep -Milliseconds 400 }; "$Wait was never in front" }
 exit $bad
