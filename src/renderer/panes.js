@@ -1,6 +1,7 @@
 // What each tab shows.
 import { svg, disc, notice, tile, wave, ring, setRing, clock, live, beat } from './island.js';
 import { brainLine } from './brain.js';
+import { Spring, onFrame } from './spring.js';
 const api = window.mote;
 export const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 export const btn = (t, f, look = '') => { const b = el('button', `btn ${look}`, t); b.onclick = f; return b; };
@@ -55,6 +56,19 @@ async function pickFav(pane) {
   say.textContent = d.names.length ? '' : d.app === 'Spotify' ? 'Open Spotify, then come back here to see your playlists.' : 'No playlists in Music yet.'; if (d.link) { const r = el('div', 'r'), i = el('input', 'line'); i.placeholder = 'Or paste a Spotify playlist link'; i.setAttribute('aria-label', 'Spotify playlist link'); i.onfocus = () => ui.pin(); i.onkeydown = (e) => { if (e.key === 'Enter') pick({ kind: 'link', link: i.value }); }; r.append(i, btn('Use it', () => pick({ kind: 'link', link: i.value }), 'soft')); pane.append(r); }
 }
 
+// ---------- Timer ----------
+let lastMin = 25;
+/** Slide it like a tape measure: drag, scroll or use the arrow keys. */
+export function ruler(done) {
+  const G = 12, MAX = 180, c = el('div', 'tm'), v = el('div', 'tm-v'), t = el('div', 'tm-t'), n = el('div', 'tm-n'), big = el('span', 'tm-b'), go = btn('Start', () => done(lastMin), 'main'); go.prepend(svg('play')); v.tabIndex = 0; v.role = 'slider'; v.setAttribute('aria-label', 'Minutes'); v.setAttribute('aria-valuemin', 1); v.setAttribute('aria-valuemax', MAX);
+  for (let i = 0; i <= MAX; i++) { const k = el('i', i % 5 ? '' : 'five'); k.style.left = `${i * G}px`; if (i % 5 === 0) k.append(el('u', '', String(i))); t.append(k); } const at = el('div', 'tm-at'); v.append(t, at); n.append(go, big); c.append(v, n); const ks = [...t.children]; let was = -1;
+  const x = new Spring(lastMin, { speed: 0.34, bounce: 0.12, eps: 0.004 }), paint = () => { if (!c.isConnected && was >= 0) return; t.style.transform = `translateX(${(-x.x * G).toFixed(2)}px)`; const m = Math.max(1, Math.min(MAX, Math.round(x.x))); if (m === was) return; for (let i = Math.min(m, was < 0 ? 0 : was); i <= Math.max(m, was < 0 ? MAX : was); i++) ks[i]?.classList.toggle('in', i <= m); was = lastMin = m; big.textContent = m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:00` : `${m}:00`; v.setAttribute('aria-valuenow', m); v.setAttribute('aria-valuetext', `${m} minutes`); };
+  paints = paint; paint(); const set = (m, now) => { const y = Math.max(1, Math.min(MAX, m)); now ? x.set(y) : x.go(y); };
+  v.onpointerdown = (e) => { if (e.button) return; ui.pin(); v.focus({ preventScroll: true }); v.setPointerCapture(e.pointerId); const from = e.clientX, had = x.x; let far = 0, last = [e.clientX, performance.now()], sp1 = 0; v.classList.add('drag'); v.onpointermove = (m) => { far = Math.max(far, Math.abs(m.clientX - from)); const nw = performance.now(); if (nw > last[1]) sp1 = 0.6 * sp1 + 0.4 * (m.clientX - last[0]) / (nw - last[1]); last = [m.clientX, nw]; set(had - (m.clientX - from) / G, true); }; v.onpointerup = v.onpointercancel = (m) => { v.onpointermove = v.onpointerup = v.onpointercancel = null; v.classList.remove('drag'); const b = v.getBoundingClientRect(); if (far < 4) set(Math.round(x.x + (m.clientX - b.left - b.width / 2) / G)); else set(Math.round(x.x - (performance.now() - last[1] < 60 ? sp1 * 11 : 0))); }; };
+  v.onwheel = (e) => { e.preventDefault(); set(Math.round(x.to) + Math.sign(e.deltaY || e.deltaX)); }; v.onkeydown = (e) => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 5, PageDown: -5 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); set(Math.round(x.to) + d); } else if (e.key === 'Enter') { e.stopPropagation(); done(lastMin); } }; return c;
+}
+let paints = () => {}; onFrame(() => paints());
+
 // ---------- Today ----------
 let devices = { at: 0, list: [] }; const dayName = (t, n) => (new Date(t).toDateString() === new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1).toDateString() ? 'Tomorrow' : new Date(t).toLocaleDateString([], { weekday: 'long' }));
 async function today(pane) {
@@ -65,7 +79,7 @@ async function today(pane) {
     if (e.join) { const j = btn('', () => { api.call('join', e.join); ui.hide(); }, m < 15 ? 'go' : ''); j.append(svg('video'), document.createTextNode('Join')); w.append(j); } kids.push(w);
   }
   if (!kids.length) { const t = el('div', 'txt'); t.append(el('b', '', d.has ? (d.errors ? 'Your calendar did not answer' : 'No more meetings coming up') : 'See your next meeting here')); const w = well(svg('calendar'), t); if (!d.has) w.append(btn('Connect', () => ui.tab('settings', 'calendar'))); kids.push(w); }
-  for (const t of timers) { const x = el('div', 'txt row2'), s = el('b', '', ''), rg = ring(1, '#ff9f0a'); x.append(s, el('span', '', t.label || 'Timer')); tick.push(() => { s.textContent = clock(t.end - Date.now()); setRing(rg, (t.end - Date.now()) / t.total); }); more.push(well(rg, x, btn('Stop', () => api.call('timer-stop', t.id).then(ui.redraw)))); }
+  for (const t of timers) { const x = el('div', 'txt row2'), s = el('b', '', ''), rg = ring(1); x.append(s, el('span', '', t.label || 'Timer')); tick.push(() => { s.textContent = clock(t.end - Date.now()); setRing(rg, (t.end - Date.now()) / t.total); }); more.push(well(rg, x, btn('Stop', () => api.call('timer-stop', t.id).then(ui.redraw)))); }
   const ic = svg('alarm'); const f = el('div', 'txt'); f.append(el('b', '', 'Focus')); const q = well(ic, f); q.classList.add('focus'); for (const m of [5, 15, 25, 50]) q.append(btn(`${m} min`, async () => { await api.call('tool', { id: 'timer', opt: `${m} min` }); ui.redraw(); })); more.push(q);
   const bat = () => { if (!devices.list.length) return null; const w = well(svg('headphones')); w.classList.add('bats'); for (const x of devices.list.slice(0, 3)) { const t = el('div', 'txt row2'); t.append(el('b', 'cut', x.name), el('span', x.level <= 20 ? 'low' : '', `${x.level}%`)); w.append(t); } return w; }, bw = bat(); if (bw) more.push(bw);
   // What is coming up on the left, what you can start on the right.
@@ -102,9 +116,10 @@ let msg = '';
 async function settings(pane) {
   const s = await api.call('settings'), g = el('div', 'sets');
   g.append(line('Where Mote lives', '', seg(s, 'home', [['top', 'Top'], ['side', 'Side']])));
-  g.append(line('Show it', s.stay === 'always' ? 'Stays in place, except over full-screen apps.' : 'Slides away until you need it.', seg(s, 'stay', [['always', 'Always'], ['auto', 'Auto-hide']])));
+  g.append(line('Show it', s.stay === 'always' ? 'Stays in place, except over full-screen apps.' : s.home === 'side' ? 'Goes away when nothing is going on. Rest the pointer on the edge to open it.' : s.mac ? 'Shows while something is going on. Rest the pointer at the top to open it.' : 'Goes away when a window reaches the top, so it never covers your tabs. Rest the pointer at the top to open it.', seg(s, 'stay', [['always', 'Always'], ['auto', 'Auto-hide']])));
   if (s.home === 'top' && s.stay === 'always') g.append(line('Size', 'Fits itself to your screen, with the proportions of a MacBook’s.', seg(s, 'size', [['slim', 'Slim'], ['fit', 'Fit'], ['big', 'Big']])));
   if (s.home === 'top') g.append(line('Look', s.look === 'glass' ? (s.mac && !s.screenOk ? 'Turn on Mote in the list that opened, then quit Mote and open it again.' : 'Bends what is behind it. It does not appear in screenshots or recordings.') : '', seg(s, 'look', [['black', 'Black'], ['glass', 'Liquid glass']])));
+  { s.away ??= []; const f = live.front, w = line('Never over these apps', s.away.length ? '' : f ? 'It stays away while they are in front.' : 'Click on the app first, then open Mote and add it here.', ...(f && !s.away.includes(f) ? [btn(`Add ${f}`, () => set('away', [...s.away, f]))] : [])); w.classList.add('awayset'); if (s.away.length) { const c = el('div', 'chips'); for (const a of s.away) { const b = el('button', 'chip', a); b.append(svg('x')); b.setAttribute('aria-label', `Allow it over ${a} again`); b.onclick = () => set('away', s.away.filter((x) => x !== a)); c.append(b); } w.firstChild.append(c); } g.append(w); }
   g.append(line('Lyrics', 'Found on LRCLIB, a free library. Only the song name, artist and length are sent.', onoff(s, 'lyrics', 'Lyrics')));
   if (s.lyrics && s.home === 'top') g.append(line('Sing along in the small island', 'Shows each line as it is sung.', onoff(s, 'verse', 'Sing along in the small island')));
   g.append(line('Live activities', s.mac ? 'Claude, timers, your next event and music stay in the small island while they last.' : 'Calls, downloads, Claude, timers, your next event and music stay in the small island while they last. Mote only sees which app uses the microphone, never the sound.', onoff(s, 'acts', 'Live activities')));

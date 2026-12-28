@@ -251,3 +251,21 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 6 | Somebody says no when the Mac asks about Spotify | Now Playing says where to turn it on | In the code |
 | 7 | Somebody had chosen Always on such a Mac | It changes to Auto-hide once, and can be chosen again | In the code |
 | 8 | Any of this changes Windows | Every change is only for a Mac | All Windows tests run again |
+
+## The floating shape (29 December, not released yet)
+| | What could happen | What Mote does | Checked |
+|---|---|---|---|
+| 1 | It covers the tabs of a browser or the title of a window | When a window reaches the top it is gone, and comes back on the desktop. Resting the pointer at the top opens it | Tested |
+| 2 | Somebody never wants it over one app | Settings, Never over these apps | Tested by pressing it |
+| 3 | The first openings stutter, because the graphics chip prepares each new kind of picture the moment it is first seen. This was real: up to 200 ms | At the very first start everything is played through once in an unseen window. The result is kept, so later starts are short | Counted: 26 to 46 things left to prepare before, 4 to 20 after. Openings timed next to the old version: the same |
+| 4 | Somebody wants it during that practice | The practice ends at once and it opens | In the code |
+| 5 | The page stops while its window is unseen, and Mote never appears | The window is shown again after 14 seconds whatever happens, and when the page is loaded again | In the code |
+| 6 | The pretend song of the practice stays, or is seen | It is taken away before the window is shown. A real song that starts meanwhile wins | Tested: the first opening shows no song |
+| 7 | A shadow stays behind when it moves to the side or a notch is found. This was a real bug | Shadow and tabs are each put away by themselves | Tested, and photographed |
+| 8 | On a bright page the edge of the shadow picture shows as a box. This was real | It fades out completely inside its picture | Photographed on a bright background |
+| 9 | White words on glass over a white page cannot be read | Short messages are darker, and everything is black at the top | Photographed |
+| 10 | Slow presses are lost while the shape is still moving | The press waits up to 160 ms for the finger to come up | Tested, 46 presses |
+| 11 | A notch, the long bar or the side get a shape that does not fit there | They keep the attached shape | Photographed, all three |
+| 12 | Somebody who had chosen Always finds it hidden | It changes to Auto-hide once, on Windows, and can be chosen again. With Make space it stays as it was | In the code |
+| 13 | Words slide one way and then back while the tabs change | Every word is followed frame by frame through 32 changes | Tested |
+| 14 | Windows swallows the press of the button and hands over only the release, while Mote is open without being the active window. Then nothing could be clicked. This was a real bug, about 60 clicks in a row | A release without its press counts as the click it was, unless the button was already down when the pointer came in | Seen on a real computer: 3 lost, 3 made good. Tested in the installed app on Windows |

@@ -23,12 +23,15 @@ Why the warning? Windows and Apple show it for apps whose maker has not paid the
 **The AI is optional.** The first time you chat, write or translate, Mote offers to fetch it: one press, 2.5 GB, or 1.3 GB for smaller computers. It is free, needs no account and no other app, and runs on your own computer, also without internet. Everything else works without it.
 
 ## Use it
-- Rest your pointer on the top middle edge of the screen. Move away and it leaves.
+- On the desktop it is a small pill at the top. When a window reaches the top, it hides, so it never covers your tabs. Rest your pointer at the top middle to open it. Move away and it leaves.
+- The tabs are in the pill underneath. The last one, **More**, has everything else.
+- Want it always there, or never over one app? Settings, **Show it** and **Never over these apps**.
 - **Home** shows your song, your day, the weather, a mirror and your shelf. Click any of them. Start typing and it goes straight to **Ask**.
 - Click the weather to change the city, or between °C and °F.
 - Drag a file up there and let go on **Change**, **Send** or **Shelf**.
 - **Email:** drop a file, choose **Send**, then **Email**. It opens in your mail app filled in, or goes straight from Mote once your address is linked in Settings.
 - **Calendar:** Settings, Calendar, then Google, Outlook or iCloud. Copy the link on the page that opens, and Mote notices.
+- **Timer:** press Set a timer and slide to the minutes.
 - Type a question, a sum, `10 min tea`, `100 usd to egp`, an app's name, or what to do with a file.
 
 | Keys | |

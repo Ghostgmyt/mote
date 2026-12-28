@@ -47,7 +47,7 @@ function covered() {
 function run() {
   try { const s = $.NSScreen.screens.objectAtIndex(0), top = s.safeAreaInsets.top; say({ t: 'notch', h: top, w: top ? s.frame.size.width - s.auxiliaryTopLeftArea.size.width - s.auxiliaryTopRightArea.size.width : 0 }); } catch (e) {}
   const pb = $.NSPasteboard.generalPasteboard, drag = $.NSPasteboard.pasteboardWithName('Apple CFPasteboard drag');
-  let clip = pb.changeCount, apps = running(), n = 0, down = false, dc = 0, said = 0, cover = -1; say({ t: 'ready', media: !!Req, ears });
+  let front = null, clip = pb.changeCount, apps = running(), n = 0, down = false, dc = 0, said = 0, cover = -1; say({ t: 'ready', media: !!Req, ears });
   for (;;) {
     $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.06)); n++;
     try {
@@ -58,6 +58,7 @@ function run() {
     if (n % 7 === 0) try { const c = pb.changeCount; if (c !== clip) { clip = c; const ty = ObjC.deepUnwrap(pb.types) || []; say({ t: 'clip', secret: ty.some((x) => SECRET.includes(x)) }); } } catch (e) {}
     if (n % 6 === 0 && (Req || told)) try { song(); } catch (e) { if (told) try { second(); } catch (x) {} }
     if (n % 16 === 8) try { const c = covered(); if (c !== cover) { cover = c; say({ t: 'cover', level: c }); } } catch (e) {}
+    if (n % 8 === 3) try { const f = $.NSWorkspace.sharedWorkspace.frontmostApplication, m = f && !f.isNil() ? js(f.localizedName) : ''; if (m && m !== 'Mote' && m !== 'Electron' && m !== front) { front = m; say({ t: 'front', app: m === 'Finder' ? '' : m }); } } catch (e) {}
     if (n % 25 === 0) try { const now = running(); for (const p in apps) if (!now[p] && told && told.via === apps[p]) { told = null; if (lastKey[0] === '2') { lastKey = 'none'; say({ t: 'media', on: false }); } } for (const p in apps) if (!now[p]) say({ t: 'closed', exe: p, id: '', name: apps[p], title: apps[p] }); apps = now; } catch (e) {}
     if (n % 500 === 0 && ear) ear.hash;   // still in use, for whoever tidies up
     if (n % 40 === 0 && $.getppid && $.getppid() === 1) return;   // Mote has gone, so stop too

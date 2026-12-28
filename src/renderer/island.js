@@ -5,8 +5,14 @@ import { Spring, onFrame, wake, still } from './spring.js';
 const $ = (id) => document.getElementById(id), body = document.body;
 export const TOP_W = 880, SIDE_W = 440, OPEN_W = 790, NOTCH_W = 800, ZONES_W = 560, SIDE_OPEN = 384;
 const sp = (x, speed, damp = 1, eps = 0.03) => new Spring(x, { speed, bounce: 1 - damp, eps });
-const w = sp(170, 0.4), h = sp(0, 0.4), r = sp(10, 0.4), f = sp(0, 0.3), cy = sp(400, 0.42);
-export const live = { song: null, cover: 0, bar: 0, notch: { w: 0, h: 0 }, timer: null, job: null, recording: null, mac: false, glass: false, stay: 'auto', verse: null, at: 'top', y: 0.5, H: 800, near: false, screen: [1536, 864], size: 'fit', room: 0, acts: [], front: '' };
+const w = sp(170, 0.4), h = sp(0, 0.4), r = sp(10, 0.4), f = sp(0, 0.3), cy = sp(400, 0.42), oy = sp(-50, 0.4), sw = sp(1, 0.24, 0.72, 0.0008), dk = sp(0, 0.4, 0.72, 0.004);
+export const live = { song: null, cover: 0, bar: 0, notch: { w: 0, h: 0 }, timer: null, job: null, recording: null, mac: false, glass: false, stay: 'auto', verse: null, at: 'top', y: 0.5, H: 800, near: false, screen: [1536, 864], size: 'fit', room: 0, acts: [], front: '', wide: OPEN_W, away: [] };
+/** It floats: a round pill a little below the edge. Only where nothing is there for it to grow out of. A notch or the long bar keep it attached. */
+export const air = () => !side() && !live.notch.h && !live.room;
+/** How high the pill is. On a Mac it fits inside the menu bar. */
+const pill = () => (live.mac && live.bar ? Math.max(19, Math.round(live.bar) - 4) : Math.round(mine.h * 0.9));
+/** Apps the person does not want it over. */
+export const unwanted = () => !!live.front && live.away.includes(live.front);
 /** With the bar on, everything that opens comes out from under it. This is how far down that is. */
 const under = () => (side() || live.notch.h ? 0 : live.room);
 /** The small island's own measures on this screen. */
@@ -36,11 +42,19 @@ export function acts() {
 }
 const busyNow = () => acts().length > 0, first = () => acts()[0]?.id;
 /** Where it rests when nobody is using it. On Windows it stays out of sight whenever a window is using the top of the screen. */
-const restMode = () => (live.aside && !side() ? 'tucked' : side() ? (live.cover === 2 ? 'tucked' : busyNow() && live.stay === 'always' ? 'compact' : live.near && live.stay === 'always' ? 'compact' : live.near || live.stay === 'always' ? 'lip' : 'tucked') : live.cover === 2 ? 'tucked' : live.stay === 'always' ? 'compact' : live.mac && live.bar ? (busyNow() ? 'compact' : 'tucked') : live.cover ? 'tucked' : busyNow() ? 'compact' : 'lip');
-export const isSmall = () => ['tucked', 'lip', 'compact', 'peek'].includes(mode);
+const restMode = () => (unwanted() || (live.aside && !side()) ? 'tucked' : air() ? (live.cover === 2 ? 'tucked' : live.stay === 'always' ? 'compact' : live.mac && live.bar ? (busyNow() ? 'compact' : 'tucked') : live.cover ? 'tucked' : 'compact') : side() ? (live.cover === 2 ? 'tucked' : busyNow() && live.stay === 'always' ? 'compact' : live.near && live.stay === 'always' ? 'compact' : live.near || live.stay === 'always' ? 'lip' : 'tucked') : live.cover === 2 ? 'tucked' : live.stay === 'always' ? 'compact' : live.mac && live.bar ? (busyNow() ? 'compact' : 'tucked') : live.cover ? 'tucked' : busyNow() ? 'compact' : 'lip');
+export const isSmall = () => ['tucked', 'lip', 'compact', 'step', 'peek'].includes(mode);
 export const now = () => mode;
 function size() {
   if (side()) switch (mode) { case 'open': return [SIDE_OPEN, tall, 28, 12]; case 'zones': return [180, 330, 28, 12]; case 'peek': return [Math.min(SIDE_OPEN, peekW), peekH, 24, 10]; case 'compact': return busyNow() ? [42, 84, 15, 9] : [36, 64, 14, 9]; case 'lip': return [5, 76, 4, 0]; default: return [0, 76, 4, 0]; }
+  if (air()) { const P = pill(); switch (mode) {
+    case 'open': return [live.wide, tall, 42, 0];
+    case 'zones': return [ZONES_W, 104, 40, 0];
+    case 'peek': return [peekW, peekH, Math.min(32, peekH / 2), 0];
+    case 'step': return [Math.max(272, Math.round(mine.w * 1.4)), 62, 29, 0];
+    case 'compact': return [live.verse && first() === 'song' ? Math.max(mine.w, verseW) : busyNow() ? compactW : Math.round(mine.w * 0.62), P, P / 2, 0];
+    default: return [Math.round(mine.w * 0.62), P, P / 2, 0];
+  } }
   const n = live.notch;
   switch (mode) {
     case 'open': return [n.h ? NOTCH_W : OPEN_W, tall, 30, 12];
@@ -52,12 +66,16 @@ function size() {
   }
 }
 /** On the side, the shape grows around the spot the person chose, but never off the screen. */
+/** How far below the edge it floats. Put away, it waits just above the screen. */
+const below = () => (mode === 'tucked' ? -pill() - 10 : ['open', 'zones'].includes(mode) ? 7 : ['peek', 'step'].includes(mode) ? 5 : live.mac && live.bar ? 2 : 3);
 const middle = (H) => { const m = H / 2 + 18; return Math.min(live.H - m, Math.max(m, live.y * live.H)); };
 function move(before) {
   const [W, H, R, F] = size(), up = side() ? W < w.to - 1 : H < h.to - 1, bigger = !up && ['open', 'zones'].includes(mode) && mode !== before;
   // Growing has a touch of life in it, settling has none.
   const [sW, sH, d] = bigger ? [0.36, 0.36, 0.8] : up ? [0.3, 0.3, 0.94] : [0.32, 0.32, 0.86];
-  w.tune(sW, 1 - d).go(W); h.tune(sH, 1 - d).go(H); r.tune(sH).go(R); f.tune(0.3).go(F); cy.go(middle(H));
+  // Floating, it lets go like rubber: a little narrower than it needs to be, and back. Measured from the islands people like most.
+  const fly = air(), snap = fly && up && ['open', 'zones'].includes(before) && ['compact', 'tucked'].includes(mode); if (snap) { w.tune(0.4, 0.5).go(W); h.tune(0.29, 0.08).go(H); r.tune(0.29).go(R); } else { w.tune(sW, 1 - d).go(W); h.tune(sH, 1 - d).go(H); r.tune(sH).go(R); } f.tune(0.3).go(F); cy.go(middle(H));
+  oy.tune(mode === 'tucked' ? 0.34 : 0.38, mode === 'tucked' ? 0 : 0.14).go(fly ? below() : 0); const dock = fly && mode === 'open'; dk.tune(dock ? 0.44 : 0.18, dock ? 0.26 : 0).go(dock ? 1 : 0); if (mode !== 'compact') sw.go(1); body.classList.toggle('air', fly); if (fly) body.style.setProperty('--ch', `${pill()}px`); else body.style.setProperty('--ch', `${live.notch.h || mine.h}px`);
   const n = live.notch.h, rm = under(); for (const id of ['peek', 'zones']) $(id).style.marginTop = n + rm ? `${n + rm}px` : ''; body.classList.toggle('roomy', rm > 0); body.style.setProperty('--rm', `${rm}px`);
   // Beside a notch the buttons sit left and right of it, so no height is wasted above them.
   body.classList.toggle('notched', !!n && !side()); $('inner').style.setProperty('--nh', `${n}px`); $('inner').style.setProperty('--nw', `${live.notch.w}px`);
@@ -68,7 +86,7 @@ export function go(next) {
   if (live.glass) { if (['open', 'zones', 'peek'].includes(next)) glass.start(behind); else glass.pause(); }
   const before = mode; mode = next; if (['open', 'zones'].includes(before) && next !== before) overIt = false;   // forget the pointer, or a later message would wait for it forever
  body.classList.toggle('big', ['open', 'zones', 'peek'].includes(next));
-  $('compact').classList.toggle('on', next === 'compact'); $('peek').classList.toggle('on', next === 'peek'); if (next !== 'peek') delete body.dataset.peek; $('zones').classList.toggle('on', next === 'zones'); $('inner').classList.toggle('on', next === 'open'); body.dataset.m = next;
+  if (next !== 'compact' || before !== 'compact') body.classList.toggle('closing', ['open', 'zones'].includes(before) && next === 'compact'); $('step').classList.toggle('on', next === 'step'); $('compact').classList.toggle('on', next === 'compact'); $('peek').classList.toggle('on', next === 'peek'); if (next !== 'peek') delete body.dataset.peek; $('zones').classList.toggle('on', next === 'zones'); $('inner').classList.toggle('on', next === 'open'); body.dataset.m = next;
   if (next !== 'peek') clearTimeout(peekT); popped(); move(before); beat(); if (before !== next) onMode(next, before);
 }
 let behind = () => null; export const useBehind = (f) => { behind = f; }; glass.listen(() => wake());
@@ -80,7 +98,13 @@ const part = (now, small) => { const k = Math.min(1, Math.max(0, (now - small - 
 export const expect = () => { if (live.glass && live.cover !== 2 && isSmall()) { glass.start(behind); glass.pause(); } };
 export const rest = () => { if (mode !== 'peek') go(restMode()); };
 /** Called when the music, a timer or the windows underneath change. */
-export function refresh() { drawCompact(); if (['tucked', 'lip', 'compact'].includes(mode)) go(restMode()); else beat(); }
+export function refresh() { drawCompact(); if (['tucked', 'lip', 'compact'].includes(mode) || (mode === 'step' && (first() !== 'song' || restMode() === 'tucked'))) go(restMode()); else beat(); }
+/** The pointer is on the pill: it swells a little, before anything opens. */
+export const swell = (on) => { const to = on && air() && mode === 'compact' && !still.matches ? 1.09 : 1; if (sw.to !== to) sw.go(to); };
+/** The small first step: what is playing, and one button. */
+export const step = (...k) => { $('step').replaceChildren(...k); if (mode !== 'step') go('step'); else beat(); };
+/** Each screen is as wide as what is on it. */
+export const setWide = (v) => { if (live.wide === v) return; live.wide = v; if (mode === 'open') move('open'); };
 /** Something around it changed, so it takes its measures again where it stands. */
 export const resettle = () => move(mode);
 export const setTall = (t) => { tall = t; if (mode === 'open') { move('open'); } };
@@ -107,7 +131,7 @@ const bub = $('bub'), pop = sp(0, 0.42, 0.7, 0.004); const popped = () => pop.go
 export const bubble = () => (pop.to && !side() ? { x: TOP_W / 2 + size()[0] / 2 + 2, y: 0, w: mine.h + 6, h: live.notch.h || mine.h } : null);
 function drawBubble(x, W) {
   const p = Math.max(0, pop.x); if (p < 0.02 || side()) { if (bub.style.visibility !== 'hidden') bub.style.visibility = 'hidden'; return; }
-  const D = (live.notch.h || mine.h) - 6, gap = under() ? 6 : 4 + f.x; bub.style.visibility = 'visible'; bub.style.opacity = Math.min(1, p * 1.6).toFixed(2); bub.style.transform = `translate(${(x + W + gap - (1 - p) * (D + gap)).toFixed(2)}px,3px) scale(${(0.5 + 0.5 * p).toFixed(3)})`;
+  const fl1 = air(), D = fl1 ? pill() : (live.notch.h || mine.h) - 6, gap = fl1 ? 7 : under() ? 6 : 4 + f.x; if (bub.style.width !== `${D}px`) bub.style.width = bub.style.height = `${D}px`; bub.style.visibility = 'visible'; bub.style.opacity = Math.min(1, p * 1.6).toFixed(2); bub.style.transform = `translate(${(x + W + gap - (1 - p) * (D + gap)).toFixed(2)}px,${fl1 ? oy.x.toFixed(2) : 3}px) scale(${(0.5 + 0.5 * p).toFixed(3)})`;
 }
 /** The line being sung, in the small island. Its width follows the words. */
 const ruler = document.createElement('canvas').getContext('2d');
@@ -134,7 +158,7 @@ export function beat() {
 const queue = [];
 export function peek(node, { ms = 3200, width = 372, height = 60, click, urgent, ring, mood = '' } = {}) {
   if (live.cover === 2 && !ring) { if (urgent) { missed.push([node, { ms, width, height, click, mood }]); missed.splice(0, missed.length - 3); } return; }   // over a game nothing shows but a timer that rings
-  if (!isSmall()) return; if (mode === 'peek' && !urgent) { if (queue.length < 4) queue.push([node, { ms, width, height, click, mood }]); return; }
+  if (!isSmall() || (unwanted() && !ring)) return; if (mode === 'peek' && !urgent) { if (queue.length < 4) queue.push([node, { ms, width, height, click, mood }]); return; }
   $('peek').replaceChildren(...node); body.dataset.peek = mood; $('peek').onclick = click ?? null; peekW = width; peekH = height; go('peek'); clearTimeout(peekT); const end = () => { if (overIt) { peekT = setTimeout(end, 700); return; } clearTimeout(peekT); mode = 'compact'; const q = queue.shift(); q ? peek(...q) : go(restMode()); }; peekT = setTimeout(end, ms);
 }
 /** What came during a game and still matters, shown once it is over. */
@@ -159,8 +183,31 @@ export const noFrost = () => { frosted = false; fo = -1; fro.style.visibility = 
 /** How much of the frost shows: all of it at rest, none once the real glass has taken over. */
 function frost(k) { const o = frosted && live.glass && !live.mac ? Math.round((1 - k) * 100) / 100 : 0; if (o !== fo) { fo = o; fro.style.opacity = o; fro.style.visibility = o > 0 ? 'visible' : 'hidden'; body.classList.toggle('frosty', o > 0.5); } return o; }
 const GAP = 8, floats = () => live.glass && !live.notch.h;
-export const box = () => { if (side()) { const [W, H, , F] = size(), g = floats() && W > 10 ? GAP : 0, c = middle(H), ww = W && Math.max(W, 12) + g; return { x: live.at === 'right' ? SIDE_W - ww : 0, y: c - H / 2 - F, w: ww, h: H + 2 * F }; } const [W, H, , F] = size(); return { x: TOP_W / 2 - W / 2 - F, y: 0, w: W + 2 * F, h: H }; };
+/** The tabs under it, as they stand now. */
+let dockW = 200; export const dockSize = (v) => { dockW = v; wake(); }; const DOCK = 38, dockTop = () => oy.x + Math.max(0, h.x) + 9;
+export const dock = () => (air() && mode === 'open' ? { x: TOP_W / 2 - dockW / 2, y: size()[1] + below(), w: dockW, h: DOCK + 12 } : null);
+/** Only the pill itself, for whoever looks at what is behind it. */
+export const spot = () => { if (!air()) return box(); const [W, H] = size(); return { x: TOP_W / 2 - W / 2, y: below(), w: W, h: H }; };
+export const box = () => { if (air()) { const [W, H] = size(); return { x: TOP_W / 2 - W / 2, y: 0, w: W, h: Math.max(0, H + below()) }; } if (side()) { const [W, H, , F] = size(), g = floats() && W > 10 ? GAP : 0, c = middle(H), ww = W && Math.max(W, 12) + g; return { x: live.at === 'right' ? SIDE_W - ww : 0, y: c - H / 2 - F, w: ww, h: H + 2 * F }; } const [W, H, , F] = size(); return { x: TOP_W / 2 - W / 2 - F, y: 0, w: W + 2 * F, h: H }; };
+/** The floating one: a round shape on its own, with its tabs underneath. */
+const dockEl = $('dock'), shade = $('shade'); let docked = -1, shaded = '';
+// The soft shadow is painted once, as a picture, and only stretched afterwards. Painting a real one anew in every frame costs more than everything else together.
+{ const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 365; c.height = 125; x.shadowColor = '#000'; x.shadowOffsetX = 1000; x.shadowBlur = 17; x.globalAlpha = 0.5; x.beginPath(); x.roundRect(25 - 1000, 24, 315, 77, 24); x.fill(); /* it has to fade out completely inside the picture, or its edge shows on a bright page */ shade.style.backgroundImage = `url(${c.toDataURL()})`; }
+function drawAir() {
+  const s = sw.x, W = Math.max(0, w.x) * s, H = Math.max(0, h.x) * (1 + (s - 1) * 0.8), y = oy.x, x = TOP_W / 2 - W / 2, R = Math.max(0, Math.min(r.x * (1 + (s - 1) * 0.8), H / 2, W / 2)), seen = H > 0.5 && y + H > 0.5 ? 'visible' : 'hidden';
+  panel.style.visibility = seen; fl.style.visibility = fr.style.visibility = 'hidden'; if (keyed > 0) { keyed = 0; keyl.style.opacity = 0; keyl.style.visibility = 'hidden'; }
+  const p = dk.x, D = seen === 'hidden' ? 0 : p, dy = dockTop(), at = Math.round(D * 500); if (at !== docked || D > 0.01) { docked = at; dockEl.style.visibility = D > 0.02 ? 'visible' : 'hidden'; if (D > 0.02) { dockEl.style.opacity = Math.min(1, D).toFixed(3); dockEl.style.transform = `translate(-50%,${(dy - (1 - D) * 16).toFixed(2)}px) scale(${(0.82 + 0.18 * D).toFixed(4)})`; dockEl.style.filter = D < 0.97 ? `blur(${((1 - Math.min(1, D)) * 6).toFixed(1)}px)` : ''; } }
+  if (seen === 'hidden') { if (glass.visible()) glass.wipe(); if (shaded) { shaded = ''; shade.style.visibility = 'hidden'; } return; }
+  panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px)`; panel.style.borderRadius = `${R.toFixed(2)}px`;
+  const sh = Math.max(0, Math.min(1, (H - pill() - 6) / 70)); if (sh < 0.02) { if (shaded) { shaded = ''; shade.style.visibility = 'hidden'; } } else { const k = `translate(${(x - 40).toFixed(1)}px,${(y - 29).toFixed(1)}px) scale(${((W + 80) / 730).toFixed(4)},${((H + 80) / 250).toFixed(4)})`; if (k !== shaded) { if (!shaded) shade.style.visibility = 'visible'; shaded = k; shade.style.transform = k; shade.style.opacity = sh.toFixed(2); } }
+  if (live.glass) {
+    const s0 = pill(), ink = Math.max(0, Math.min(1, (H - 72) / 50)), k = glass.draw(x, y, W, H, R, part(H, s0 * s), 0, 0, ink * ink * (3 - 2 * ink), D > 0.02 ? [TOP_W / 2 - dockW * (0.82 + 0.18 * D) / 2, dy - (1 - D) * 16 + DOCK * 0.09 * (1 - D), dockW * (0.82 + 0.18 * D), DOCK * (0.82 + 0.18 * D), Math.min(1, D)] : null), go1 = Math.max(0, Math.min(1, (H - s0 * s) / 12)), fz = frost(glass.ready() ? k : go1);
+    panel.style.background = `rgb(0 0 0/${(fz || (frosted && glass.ready()) ? (glass.ready() ? 0 : go1) : glass.ready() ? 1 - k : 1).toFixed(3)})`;
+  } else { if (glass.visible()) glass.wipe(); if (fo > 0) frost(1); panel.style.background = ''; }
+  if (lr.classList.contains('go')) { lr.style.width = panel.style.width; lr.style.height = panel.style.height; lr.style.transform = panel.style.transform; lr.style.borderRadius = panel.style.borderRadius; }
+}
 export function draw() {
+  if (air()) { drawBubble(TOP_W / 2 - Math.max(0, w.x) * sw.x / 2, Math.max(0, w.x) * sw.x); return drawAir(); } if (docked !== 0) { docked = 0; dockEl.style.visibility = 'hidden'; } if (shaded) { shaded = ''; shade.style.visibility = 'hidden'; }
   drawBubble(TOP_W / 2 - Math.max(0, w.x) / 2, Math.max(0, w.x)); if (side()) return drawSide();
   if (!floats() && glass.visible()) glass.wipe(); const W = Math.max(0, w.x), H = Math.max(0, h.x), x = TOP_W / 2 - W / 2, R = Math.max(0, Math.min(r.x, H / 2, W / 2)), F = Math.max(0, Math.min(f.x, H / 2)), seen = H > 0.4 ? 'visible' : 'hidden';
   panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (seen === 'hidden') return; keyLine(H);
@@ -189,5 +236,5 @@ function drawSide() {
   if (lr.classList.contains('go')) { lr.style.width = panel.style.width; lr.style.height = panel.style.height; lr.style.transform = panel.style.transform; lr.style.borderRadius = panel.style.borderRadius; }
 }
 /** Puts the shape straight to its place, with no travel. Used when it changes edge. */
-export const jump = () => { const [, H] = size(); cy.set(middle(H)); if (side()) { w.set(0); h.set(76); } else { h.set(0); w.set(120); } faces = ''; };
+export const jump = () => { const [, H] = size(); cy.set(middle(H)); dk.set(0); sw.set(1); if (side()) { w.set(0); h.set(76); } else if (air()) { oy.set(-pill() - 10); h.set(pill()); r.set(pill() / 2); w.set(120); } else { oy.set(0); h.set(0); w.set(120); } faces = ''; };
 export const moving = () => w.moving || h.moving;

@@ -2,7 +2,7 @@ import { Spring, onFrame, wake, still } from './spring.js';
 import * as isle from './island.js';
 import { sendCard, printCard, attachCards } from './cards.js';
 import { brainCard, onReady } from './brain.js';
-import { PANES, calNews, onTap, follow, attach, leave, onLeave, setTimers, posNow, ago } from './panes.js';
+import { PANES, ruler, press, calNews, onTap, follow, attach, leave, onLeave, setTimers, posNow, ago } from './panes.js';
 import * as home1 from './home.js';
 import { mailPane, forget as forgetMail } from './mail.js';
 const api = window.mote, $ = (id) => document.getElementById(id);
@@ -18,12 +18,27 @@ const whenUp = (f) => { if (down) later.push(f); else f(); };
 /** A game or a film fills the screen. Nothing opens by itself then. */
 const quietNow = () => isle.live.cover === 2;
 /** On a Mac people use full-screen for every app, not only for games. Nothing comes up by itself there, but whoever goes to the top gets Mote. */
-const shut = () => quietNow() && !isle.live.mac;
-const letGo = () => { if (!down) return; setTimeout(() => { down = false; const l = later; later = []; for (const f of l) f(); }); };
+const shut = () => (quietNow() && !isle.live.mac) || isle.unwanted();
+/** One screen melts into the next: the old one is gone at once, the new one comes into focus. */
+const SOFT = { opacity: 0, filter: 'blur(8px)', transform: 'scale(.984)' };
+// The click itself comes a moment after the button is let go, and on a busy computer that can take a while. What waited only runs once the click has been, or clearly will not come.
+let goT; const freed = () => { clearTimeout(goT); if (!down) return; down = false; const l = later; later = []; for (const f of l) f(); }, letGo = (e) => { if (!down) return; clearTimeout(goT); goT = setTimeout(freed, e?.type === 'pointerup' ? 160 : 0); };
+addEventListener('click', () => { if (down) { clearTimeout(goT); goT = setTimeout(freed); } }, true);
 /** The same, for something that was already on its way when the button went down. */
 const handsOff = () => (down ? new Promise((r) => later.push(r)) : null);
 addEventListener('pointermove', (e) => { if (down && !e.buttons) letGo(); }, true);   // let go somewhere we could not see
-addEventListener('pointerdown', () => { down = true; }, true); for (const e of ['pointerup', 'pointercancel', 'blur', 'dragend']) addEventListener(e, letGo, true);
+addEventListener('pointerdown', () => { clearTimeout(goT); down = true; }, true); for (const e of ['pointerup', 'pointercancel', 'blur', 'dragend']) addEventListener(e, letGo, true);
+// Sometimes Windows gives this window the release of the button but never the press, while it is open without being the active window. Then nothing could be clicked at all.
+// So a release without its press counts as the whole click. Not when the button was already down as the pointer came in: that press belonged to something else.
+{ let had = false, inside = false, foreign = false; const o = { capture: true };
+  addEventListener('pointerdown', (e) => { if (e.isTrusted) had = true; }, o); addEventListener('pointercancel', () => { had = false; }, o); addEventListener('dragend', () => { had = false; }, o);
+  addEventListener('pointermove', (e) => { if (!inside && !had && e.buttons) foreign = true; if (!e.buttons) { foreign = false; had = false; } inside = true; }, o); document.documentElement.addEventListener('pointerleave', () => { inside = false; });
+  addEventListener('pointerup', (e) => {
+    if (!e.isTrusted) return; const lost = !had && !foreign && e.button === 0 && !isle.live.mac; had = foreign = false; if (!lost) return;
+    const t = document.elementFromPoint(e.clientX, e.clientY); if (!t) return; const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY, button: 0 }; console.info('a press was lost, and made good');
+    t.dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: true })); let real = false; const saw = (c) => { if (c.isTrusted) real = true; }; addEventListener('click', saw, o);
+    setTimeout(() => { removeEventListener('click', saw, o); if (real || !t.isConnected) return; t.closest('input,textarea,[contenteditable]')?.focus({ preventScroll: true }); t.dispatchEvent(new MouseEvent('click', { ...at, detail: 1 })); });
+  }, o); }
 const top_ = () => home === 'top';
 let H = 800, open = false, feeding = false, recording = false, timers = [];
 let prefs = {}, input = {}, items = [], near = {}, drill = null, job = null, screenState = 'list', rows = [], index = 0, seq = 0, lastBusy = null;
@@ -34,13 +49,15 @@ const selY = sp(0, 0.26), barX = sp(0, 0.6, 0, 0.001); let tall = 120, bar = nul
 let lastHits = '';
 const tellHits = (out) => { const k = out.map((o) => [o.x, o.y, o.w, o.h].map((v) => Math.round(v / 3)).join()).join('|'); if (k !== lastHits) { lastHits = k; api.send('hits', out); } };
 function moveMarks() { if (sel) sel.style.transform = `translateY(${selY.x.toFixed(2)}px)`; if (bar) bar.style.transform = `scaleX(${Math.max(0, barX.x)})`; }
-let lastSmall = ''; const tellSmall = () => { const m = isle.now(), b = isle.live.glass && ['compact', 'lip'].includes(m) ? isle.box() : null, k = b ? [b.x, b.y, b.w, b.h].map(Math.round).join() : ''; if (k !== lastSmall) { lastSmall = k; api.send('small', b && m === 'compact' ? b : null); } };
-function layout() { isle.draw(); tellSmall(); moveMarks(); tellHits(isle.now() !== 'tucked' ? [isle.box(), isle.bubble()].filter(Boolean) : gripped() ? [{ x: isle.TOP_W / 2 - 250, y: 0, w: 500, h: 8 }] : []); }
+let lastSmall = ''; const tellSmall = () => { const m = isle.now(), b = isle.live.glass && ['compact', 'lip'].includes(m) ? isle.spot() : null, k = b ? [b.x, b.y, b.w, b.h].map(Math.round).join() : ''; if (k !== lastSmall) { lastSmall = k; api.send('small', b && m === 'compact' ? b : null); } };
+/** Practising: nothing of it is seen, and every click goes to what is underneath. */
+let faint = false, practising = false; const hush = (v) => { if (v === faint) return; faint = v; api.send('faint', v); lastHits = ''; wake(); };
+function layout() { isle.draw(); tellSmall(); moveMarks(); tellHits(faint ? [] : isle.now() !== 'tucked' ? [isle.box(), isle.bubble(), isle.dock()].filter(Boolean) : gripped() ? [{ x: isle.TOP_W / 2 - 250, y: 0, w: 500, h: 8 }] : []); }
 /** A window that was pulled up to the top of the screen, but not maximised, has its resize handle exactly where people reach for Mote. There, the middle of that strip belongs to Mote, or they would grab the window instead. */
 function gripped() { return top_() && isle.live.cover === 1 && !!isle.live.grip && !isle.live.held; }
 addEventListener('pointerdown', (e) => { if (!open && !feeding && !e.button && isle.now() === 'tucked' && gripped()) show(); });
 onFrame(layout);
-new ResizeObserver(() => { const h = Math.min(H - 24, inner.offsetHeight); if (h !== tall) { tall = h; isle.setTall(h); wake(); } }).observe(inner, { box: 'border-box' });   // with its edges: room above the content counts too
+new ResizeObserver(() => { const h = Math.min(H - (isle.air() ? 76 : 24), inner.offsetHeight); if (h !== tall) { tall = h; isle.setTall(h); wake(); } }).observe(inner, { box: 'border-box' });   // with its edges: room above the content counts too
 
 const words = (title, text) => { const w = el('div', 'what'), b = el('b', '', title); b.dir = 'auto'; w.append(b); if (text) { const t = el('span', '', text); t.dir = 'auto'; w.append(t); } return w; };
 const sym = (n) => isle.notice(n);
@@ -50,7 +67,21 @@ function tell(text, ms = 3200, icon) { if (open) hide(); isle.peek([sym(icon ?? 
 // ---------- Opening and closing ----------
 let closedAt = 0;
 const TABS = [['home', 'Home', 'house'], ['ask', 'Ask', 'sparkles'], ['playing', 'Now Playing', 'play'], ['today', 'Today', 'calendar'], ['shelf', 'Shelf', 'tray'], ['send', 'Send', 'send'], ['clips', 'Copied', 'clipboard'], ['undo', 'Undo', 'undo'], ['claude', 'Claude', 'bot']];
+/** Floating, only the four things used most have a place of their own. The fifth is the way to everything else, and shows which of those is open. */
+const OWN = ['home', 'playing', 'ask', 'shelf'], REST = { more: ['More', 'grid'], today: ['Today', 'calendar'], send: ['Send', 'send'], clips: ['Copied', 'clipboard'], undo: ['Undo', 'undo'], claude: ['Claude', 'bot'], settings: ['Settings', 'settings'], note: ['Note', 'note'], mirror: ['Mirror', 'mirror'], mail: ['Email', 'envelope'] }, NAME = { playing: 'Music' };
+/** How wide each screen wants to be. */
+const WIDE = { home: 736, ask: 600, shelf: 600, more: 472, today: 640, send: 664, clips: 660, undo: 580, claude: 680, settings: 640, note: 540, mirror: 460, mail: 730 };
+function widen() { const v = !isle.air() ? (isle.live.notch.h ? isle.NOTCH_W : top_() ? isle.OPEN_W : isle.SIDE_OPEN) : tab === 'playing' ? ($('pane').querySelector('.lyr') ? 720 : 470) : tab === 'ask' && has() ? 700 : WIDE[tab] ?? 640; if (v !== W) { W = v; document.documentElement.style.setProperty('--w', `${v}px`); } isle.setWide(v); }
+/** The tabs live in the island itself, or under it when it floats. */
+function seat() { const fly = isle.air(), to = fly ? $('dock') : inner.querySelector('header'); if ($('tabs').parentNode !== to) { to.prepend($('tabs')); delete $('tabs').dataset.has; } document.body.classList.toggle('air', fly); widen(); drawTabs(); }
+new ResizeObserver(() => isle.dockSize($('dock').offsetWidth)).observe($('dock')); new MutationObserver(() => { if (tab === 'playing') widen(); }).observe($('pane'), { childList: true, subtree: true });
+let kept1 = 0; const shelved = () => api.call('shelf').then((l) => { kept1 = l?.length ?? 0; const b = $('tabs').querySelector('[data-tab=shelf]'); if (b) b.dataset.n = kept1 || ''; }).catch(() => {});
+function drawDock() {
+  const n = $('tabs'), rest = OWN.includes(tab) ? 'more' : tab, want = `dock:${rest}`; if (n.dataset.has !== want) { const mk = (id, name, ic) => { const b = el('button', 'tab'); b.role = 'tab'; b.dataset.tab = id; b.dataset.tip = name; b.setAttribute('aria-label', name); b.append(isle.svg(ic), el('span', '', name)); b.onclick = () => { pin(); go2(id === tab && !OWN.includes(id) && id !== 'more' ? 'more' : id); }; return b; }; const last = mk(rest, ...(REST[rest] ?? REST.more)); if (n.children.length === 5 && n.dataset.has?.startsWith('dock')) n.lastChild.replaceWith(last); else { n.replaceChildren(...OWN.map((id) => { const t = TABS.find((x) => x[0] === id); return mk(id, NAME[id] ?? t[1], t[2]); }), last); n.children[3].dataset.n = kept1 || ''; } n.dataset.has = want; }
+  for (const b of n.children) { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; }
+}
 function drawTabs() {
+  if (isle.air()) return drawDock();
   const n = $('tabs'), want = TABS.filter(([id]) => id !== 'claude' || linked).map((t) => t[0]).join(); if (n.dataset.has !== want) { n.dataset.has = want; n.replaceChildren(...TABS.filter(([id]) => want.split(',').includes(id)).map(([id, name, ic]) => { const b = el('button', 'tab'); b.role = 'tab'; b.dataset.tab = id; b.dataset.tip = name; b.setAttribute('aria-label', name); b.append(isle.svg(ic), el('span', '', name)); b.onclick = () => go2(id); return b; })); }
   for (const b of n.children) { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; } $('gear').classList.toggle('lit', tab === 'settings'); $('note').classList.toggle('lit', tab === 'note');
 }
@@ -61,11 +92,18 @@ let kept = null; const keeps = () => ['busy', 'done', 'chat'].includes(screenSta
 /** Switches tab. */
 function go2(id, arg) {
   if (tab === 'ask') kept = keeps() ? viewBox.firstElementChild : null;
-  const from = TABS.findIndex((t) => t[0] === tab), to = TABS.findIndex((t) => t[0] === id), dir = Math.sign(to - from); if (tab !== id) { leave(); if (usesList() || id === 'clips') { q.value = ''; } }
-  if (id !== 'ask') drill = null; tab = id; inner.dataset.tab = id; drawTabs(); mood(); const a = id === 'ask'; showField(); held.hidden = !a || !has(); $('under').hidden = id !== 'clips'; viewBox.hidden = !usesList(); $('pane').hidden = usesList() || id === 'home'; $('home').hidden = id !== 'home'; paintHome(); hint(); if (id === 'home') { home1.fresh(); if (dir) anim($('home'), { opacity: 0, transform: `translateX(${dir * 14}px)` }, 300); isle.beat(); } else if (usesList()) { if (id === 'ask' && keeps() && kept) { if (viewBox.firstElementChild !== kept) viewBox.replaceChildren(kept); if (dir) anim(kept, { opacity: 0, transform: `translateX(${dir * 14}px)` }, 300); } else { list = null; go(dir); } if (!glance) q.focus({ preventScroll: true }); } else pane(arg, dir);
+  const from = TABS.findIndex((t) => t[0] === tab), to = TABS.findIndex((t) => t[0] === id), dir = id === tab ? 0 : Math.sign(to - from) || 1; if (tab !== id) { leave(); if (usesList() || id === 'clips') { q.value = ''; } }
+  if (id !== 'ask') drill = null; tab = id; inner.dataset.tab = id; drawTabs(); widen(); mood(); const a = id === 'ask'; showField(); held.hidden = !a || !has(); $('under').hidden = id !== 'clips'; viewBox.hidden = !usesList(); $('pane').hidden = usesList() || id === 'home'; $('home').hidden = id !== 'home'; paintHome(); hint(); if (id === 'home') { home1.fresh(); if (dir) anim($('home'), SOFT, 300); isle.beat(); } else if (usesList()) { if (id === 'ask' && keeps() && kept) { if (viewBox.firstElementChild !== kept) viewBox.replaceChildren(kept); if (dir) anim(kept, SOFT, 300); } else { list = null; go(dir); } if (!glance) q.focus({ preventScroll: true }); } else pane(arg, dir);
 }
 let paneSeq = 0;
-const mine = { claude: (p) => claudePane(p), send: (p) => sendPane(p), mirror: (p) => home1.mirror(p, onLeave), mail: async (p) => { const off = await mailPane(p, { input, items, ui: { pin, run: (id, inp, opt) => quiet(id, inp, opt, () => {}), tab: (t, a) => go2(t, a), clear: () => { input = {}; items = []; hold(); go2('mail'); }, pick: async () => { const f = await api.call('pick'); if (f) { const was = tab; await give({ files: f }, { eat: false }); tab = was; go2('mail'); } }, failed: (t) => tell(`${t} Your words are kept in Email.`, 6000, 'x'), sent: (t, flew, gone) => { if (flew) isle.glow('#30d158'); if (gone && open) return; if (!gone) { reset(false); hide(); } tell(t, 3600, flew ? 'check' : 'envelope'); } } }); onLeave(off); } };
+const mine = { more: (p) => morePane(p), claude: (p) => claudePane(p), send: (p) => sendPane(p), mirror: (p) => home1.mirror(p, onLeave), mail: async (p) => { const off = await mailPane(p, { input, items, ui: { pin, run: (id, inp, opt) => quiet(id, inp, opt, () => {}), tab: (t, a) => go2(t, a), clear: () => { input = {}; items = []; hold(); go2('mail'); }, pick: async () => { const f = await api.call('pick'); if (f) { const was = tab; await give({ files: f }, { eat: false }); tab = was; go2('mail'); } }, failed: (t) => tell(`${t} Your words are kept in Email.`, 6000, 'x'), sent: (t, flew, gone) => { if (flew) isle.glow('#30d158'); if (gone && open) return; if (!gone) { reset(false); hide(); } tell(t, 3600, flew ? 'check' : 'envelope'); } } }); onLeave(off); } };
+/** Everything that has no place of its own under the island. */
+function morePane(p) {
+  const g = el('div', 'apps all'), go = (id) => () => { pin(); go2(id); }, L = [['calendar', 'Today', go('today')], ['clipboard', 'Copied', go('clips')], ['send', 'Send', go('send')], ['undo', 'Undo', go('undo')], ['alarm', 'Timer', () => setTimer()], ['mirror', 'Mirror', go('mirror')], ['note', 'Note', go('note')], ['envelope', 'Email', go('mail')], ...(linked ? [['bot', 'Claude', go('claude')]] : [['crop', 'Screen', () => tool({ id: 'snip', title: 'Use part of the screen' })]]), ['settings', 'Settings', go('settings')]];
+  for (const [ic, name, f] of L) { const b = el('button', 'app'), i = el('i'); b.dataset.go = name.toLowerCase(); i.append(isle.svg(ic)); b.append(i, el('span', '', name)); b.onclick = f; g.append(b); }
+  const f = el('div', 'all-f'), w = $('when').cloneNode(true), b = $('bat').cloneNode(true); w.removeAttribute('id'); b.removeAttribute('id'); w.className = 'af-w'; b.classList.add('af-b'); f.append(w, b); p.append(g, f);
+}
+const setTimer = () => { pin(); go2('ask'); choose({ id: 'timer', tool: true, title: 'Set a timer', ask: 'How long, like 10 min tea' }); };
 async function sendPane(p) { if (has() && input.files) return p.append(await sendCard(input, items)); p.append(await sendCard(null)); }
 async function pane(arg, dir = 0) {
   const my = ++paneSeq, t = tab, draft = el('div'), real = $('pane'); const make = mine[t] ?? PANES[t]; if (!make) return; leave();
@@ -74,21 +112,22 @@ async function pane(arg, dir = 0) {
   try { await make(draft, arg); } catch (e) { console.info('tab', t, e?.message); if (my === paneSeq && tab === t) { const b = el('div', 'blank'); b.append(el('b', '', 'This did not load'), btn('Try again', () => pane(arg))); draft.replaceChildren(b); } } await handsOff(); if (my !== paneSeq || tab !== t) return;   // another tab was chosen meanwhile
   const at = real.dataset.of === t ? real.querySelector('.sets')?.scrollTop : 0; real.dataset.of = t; real.replaceChildren(...draft.childNodes); const sets = real.querySelector('.sets');
   if (sets) { if (at && !arg) sets.scrollTop = at; if (arg === 'pair') sets.scrollTop = 1e4; if (['calendar', 'city', 'mail'].includes(arg)) { const l = sets.querySelector({ city: '.line.city', mail: '.mailset', calendar: '.calset' }[arg]); l?.scrollIntoView({ block: 'center' }); l?.focus(); l?.select?.(); } }
-  if (t === 'note' && !glance) real.querySelector('textarea')?.focus(); if (dir) anim(real.firstElementChild, { opacity: 0, transform: `translateX(${dir * 14}px)` }, 300); isle.beat();
+  if (t === 'note' && !glance) real.querySelector('textarea')?.focus(); if (dir) anim(real.firstElementChild, SOFT, 300); isle.beat();
 }
 const redraw = () => whenUp(() => { if (open && !usesList() && tab !== 'home' && tab !== 'mirror' && tab !== 'mail') pane(); });
 $('gear').onclick = () => go2(tab === 'settings' ? 'home' : 'settings'); $('note').onclick = () => go2(tab === 'note' ? 'home' : 'note');
 /** What to show first: whatever matters right now. */
 const best = () => (asks.length || (['claude', 'limit'].includes(isle.acts()[0]?.id) && /claude/i.test(isle.live.front)) ? 'claude' : job || recording || (['busy', 'done', 'chat'].includes(screenState) && Date.now() - closedAt < 90000) || has() ? 'ask' : 'home');
 function show(fresh = true, { on, focus = true } = {}) {
-  if (open) { if (on) go2(on); if (focus) pin(); return; } isle.live.aside = false; clearTimeout(asideT); asideT = null; if (isle.live.mac && !isle.live.song) api.call('song-now').then((r) => { const was = isle.live.refused; isle.live.refused = r?.refused ?? null; if (was !== isle.live.refused && tab === 'playing') redraw(); }); open = true; been = false; clearTimeout(leaveT); leaveT = null; if (!used) $('pane').replaceChildren(); used = true; unfake?.(); glance = !focus; panel.style.opacity = ''; near = {};
+  if (!practising && faint) { used = true; $('pane').replaceChildren(); unfake?.(); open = false; hush(false); }   // somebody really wants it: the practice ends here
+  if (open) { if (on) go2(on); if (focus) pin(); return; } isle.live.aside = false; clearTimeout(asideT); asideT = null; if (isle.live.mac && !isle.live.song) api.call('song-now').then((r) => { const was = isle.live.refused; isle.live.refused = r?.refused ?? null; if (was !== isle.live.refused && tab === 'playing') redraw(); }); open = true; been = false; clearTimeout(leaveT); leaveT = null; if (!used) $('pane').replaceChildren(); if (!practising) { used = true; unfake?.(); } glance = !focus; if (!practising) hush(false); near = {};
   const keep = job || (['busy', 'done', 'chat'].includes(screenState) && Date.now() - closedAt < 90000);
   inner.inert = false; api.send('raise'); if (!keep && fresh) reset(false); isle.go('open');
-  const next = on ?? best(); if (tab === 'ask') kept = keeps() ? viewBox.firstElementChild : null; tab = ''; go2(keep && !on ? 'ask' : next); if (keep && !on) $('view').hidden = false; if (focus) { api.send('open', true); if (usesList()) q.focus({ preventScroll: true }); } battery(); wall();
+  const next = on ?? best(); if (tab === 'ask') kept = keeps() ? viewBox.firstElementChild : null; tab = ''; go2(keep && !on ? 'ask' : next); if (keep && !on) $('view').hidden = false; if (focus) { api.send('open', true); if (usesList()) q.focus({ preventScroll: true }); } battery(); wall(); shelved();
 }
 /** A click means it should stay until the person clicks away. */
 function pin() { if (!open || !glance) return; glance = false; api.send('open', true); if (usesList()) q.focus({ preventScroll: true }); }
-panel.addEventListener('pointerdown', (e) => { if (isle.now() === 'peek') return; if (!open) { if (['compact', 'lip'].includes(isle.now())) grab(e); return; } pin(); }, true);
+panel.addEventListener('pointerdown', (e) => { if (isle.now() === 'peek') return; if (!open) { if (['compact', 'lip', 'step'].includes(isle.now()) && !e.target.closest('#step .round')) grab(e); return; } pin(); }, true);
 /** A little after it closed, the pictures and pages it no longer shows are let go. */
 let tidyT;
 function hide() {
@@ -120,7 +159,7 @@ async function give(next, { eat = true } = {}) {
 
 // ---------- Views ----------
 const anim = (e, from, ms = 340) => { if (!still.matches) e.animate([from, { opacity: 1, transform: 'none' }], { duration: ms, easing: 'cubic-bezier(.22,1,.36,1)' }); };
-function swap(node, dir = 0) { showField(); viewBox.replaceChildren(node); bar = null; if (dir) anim(node, { opacity: 0, transform: `translateX(${dir * 18}px)` }); hint(); }
+function swap(node, dir = 0) { showField(); viewBox.replaceChildren(node); bar = null; if (dir) anim(node, SOFT); hint(); }
 
 async function go(dir = 0) {
   if (drill?.card) drill = null;
@@ -138,12 +177,12 @@ async function go(dir = 0) {
     rows = nearRows(); if (rows.length) box.append(el('p', 'near', near.app ? `Open in ${near.app}` : 'In front of you'), makeList());
     const g = el('div', 'apps'); for (const t of r.tools.filter((t) => !['clip', 'note'].includes(t.id))) { const b = el('button', `app${t.on ? ' on' : ''}`), i = el('i'); b.dataset.k = t.id; i.append(svg(t.icon)); b.append(i, el('span', '', t.id === 'record' && t.on ? 'Stop' : t.short)); b.title = t.title; b.onclick = () => choose(t); g.append(b); } box.prepend(g);
   } else if (rows.length) box.append(makeList());
-  else if (drill?.ask) { if (drill.id === 'timer') { const c = el('div', 'quick'); for (const m of [5, 10, 15, 25, 45, 60]) c.append(btn(m === 60 ? '1 hour' : `${m} min`, () => { const a = drill; drill = null; tool({ ...a, opt: `${m} min` }); })); box.append(c); } box.append(el('p', 'hint', drill.id === 'timer' ? 'Or type your own, then press Enter.' : 'Type it above, then press Enter.')); } else if (!drill && !r.instant) box.append(el('p', 'hint', 'Nothing fits this yet.'));
+  else if (drill?.ask) { if (drill.id === 'timer') box.append(ruler((m) => { const a = drill; drill = null; tool({ ...a, opt: `${m} min` }); })); box.append(el('p', 'hint', drill.id === 'timer' ? 'Slide it, or type something like “10 min tea”.' : 'Type it above, then press Enter.')); } else if (!drill && !r.instant) box.append(el('p', 'hint', 'Nothing fits this yet.'));
   swap(box, dir); if (list) { index = 0; if (r.instant) { index = -1; sel.style.opacity = 0; } else aim(0, true); }
   if (!dir && old.size && !still.matches) for (const e of box.querySelectorAll('.row')) { const was = old.get(e.dataset.id), now = e.getBoundingClientRect().top; if (was == null) anim(e, { opacity: 0, transform: 'translateY(6px)' }, 200); else if (Math.abs(was - now) > 1) anim(e, { opacity: 1, transform: `translateY(${was - now}px)` }); }
 }
 /** Home. Typing there goes straight to Ask, so nobody has to find the box first. */
-function paintHome() { if (tab === 'home') home1.draw($('home'), { song: isle.live.song, soon, timers, events: ahead }, { lit: () => { if (tab === 'home') mood(); }, go: (t, a) => { pin(); go2(t, a); }, timer: () => { pin(); go2('ask'); choose({ id: 'timer', tool: true, title: 'Set a timer', ask: 'How long, like 10 min tea' }); } }); else home1.rest(); if (!open) home1.rest(); isle.beat(); }
+function paintHome() { if (tab === 'home') home1.draw($('home'), { song: isle.live.song, soon, timers, events: ahead }, { lit: () => { if (tab === 'home') mood(); }, go: (t, a) => { pin(); go2(t, a); }, timer: setTimer }); else home1.rest(); if (!open) home1.rest(); isle.beat(); }
 /** The date and time, beside the battery. */
 let wallT; function wall() { clearTimeout(wallT); if (!open) return; const d = new Date(), w = $('when'); w.replaceChildren(document.createTextNode(d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '')), el('b', '', d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))); wallT = setTimeout(wall, 60050 - (Date.now() % 60000)); }
 const CLIP = { link: 'link', text: 'type', picture: 'image', files: 'file' };
@@ -323,16 +362,26 @@ let lastPlace = '', used = false;
 let live = false;   // nothing is drawn before the icons and settings have arrived
 const place = (p) => {
   const same = JSON.stringify([p.home, p.side, p.height, p.bar, p.screen, prefs.look]); if (same === lastPlace && (p.home === 'top' || p.y === isle.live.y)) return; lastPlace = same;   // games and the taskbar announce screen changes that change nothing here
-  if (open) hide(); home = p.home; H = p.height; const L = isle.live; L.at = home === 'top' ? 'top' : p.side; L.H = H; if (p.y != null) L.y = p.y; L.bar = p.bar ?? 0; if (p.screen) L.screen = p.screen; L.size = prefs.size ?? 'fit'; isle.refit(); W = top_() ? isle.OPEN_W : isle.SIDE_OPEN; document.body.className = `${top_() ? 'top' : `side ${p.side}`}${prefs.look === 'glass' ? ' glass' : ''}`; document.documentElement.style.setProperty('--w', `${W}px`); lastHits = '';
+  if (open) hide(); home = p.home; H = p.height; const L = isle.live; L.at = home === 'top' ? 'top' : p.side; L.H = H; if (p.y != null) L.y = p.y; L.bar = p.bar ?? 0; if (p.screen) L.screen = p.screen; L.size = prefs.size ?? 'fit'; isle.refit(); W = 0; document.body.className = `${top_() ? 'top' : `side ${p.side}`}${prefs.look === 'glass' ? ' glass' : ''}`; lastHits = ''; seat();
   isle.jump(); isle.go('compact'); isle.rest(); drawTabs(); isle.refresh();
 };
 api.on('place', (p) => { if (live) place(p); });
 // Resting the pointer at the very top opens the island. Passing by, or clicking a tab there, does not.
-let dwellT, dwellAt = null, spent = false, leaveT;
+let dwellT, dwellAt = null, spent = false, leaveT, stepT = null, unstepT = null;
+/** The first step, before anything opens: the song and a pause button. Pressing it does not open the rest. */
+function stepIn() {
+  const s = isle.live.song; if (!s) return; const a = el('div', 'st-a'), b = el('div', 'st-b'), t = el('b', 'cut', s.title), y = el('span', 'cut', s.artist || s.app || ''), w = isle.wave(5), p = el('button', 'round'); w.style.setProperty('--tint', s.tint); t.dir = y.dir = 'auto'; p.setAttribute('aria-label', s.playing ? 'Pause' : 'Play'); p.append(isle.svg(s.playing ? 'pause' : 'play')); p.onclick = (e) => { e.stopPropagation(); clearTimeout(dwellT); dwellAt = null; press('toggle'); };
+  a.append(s.art ? Object.assign(el('img'), { src: s.art, alt: '' }) : isle.svg('music'), w); b.append(t, y, p); isle.step(a, b);
+}
+function steps(p, over, mode) {
+  const on = over && ['compact', 'step'].includes(mode) && !shut() && !isle.live.held; isle.swell(on && mode === 'compact');
+  if (on && mode === 'compact' && prefs.hover !== false && isle.acts()[0]?.id === 'song') stepT ??= setTimeout(() => { stepT = null; if (!open && !feeding && isle.now() === 'compact') stepIn(); }, 130); else if (!on) { clearTimeout(stepT); stepT = null; }
+  if (mode === 'step') { if (over) { clearTimeout(unstepT); unstepT = null; } else unstepT ??= setTimeout(() => { unstepT = null; if (isle.now() === 'step') isle.rest(); }, 260); }
+}
 /** Somebody is in the middle of something: typing, reading a result, choosing. Then it waits, also when the pointer is elsewhere. */
 let been = false, keyAt = 0; addEventListener('keydown', () => { keyAt = Date.now(); }, true);
 const occupied = () => down || Date.now() - keyAt < 4000 || (q.value.trim() && usesList()) || !!drill || (tab === 'ask' && ['busy', 'done', 'chat'].includes(screenState)) || tab === 'mirror' || tab === 'mail' || (['settings', 'note'].includes(tab) && Date.now() - keyAt < 15000) || !!document.activeElement?.closest?.('#pane input, #pane textarea');
-const inside = (p, m = 0) => { const b = isle.box(); return p.x > b.x - m && p.x < b.x + b.w + m && p.y > b.y - m && p.y < b.y + b.h + m; };
+const inside = (p, m = 0) => [isle.box(), isle.dock()].some((b) => b && p.x > b.x - m && p.x < b.x + b.w + m && p.y > b.y - m && p.y < b.y + b.h + m);
 const mid = () => { const b = isle.box(); return b.y + b.h / 2; }, edge = (p) => (top_() ? p.y <= (gripped() ? 8 : 1) && Math.abs(p.x - isle.TOP_W / 2) < (isle.live.mac ? Math.max(95, isle.live.notch.w / 2 + 10) : 250) : (isle.live.at === 'right' ? p.x >= isle.SIDE_W - 2 : p.x <= 1) && Math.abs(p.y - mid()) < 60);
 /** The menu bar of a Mac belongs to its menus. When the pointer goes there, beside the island, the island steps aside until it leaves again. */
 let asideT = null; function stepAside(p) {
@@ -348,10 +397,11 @@ function hover(p) {
     clearTimeout(dwellT); if (inside(p, 18)) { been = true; clearTimeout(leaveT); leaveT = null; return; } if (feeding || own || leaveT || (!glance && (!been || prefs.leave === false))) return;
     const go = () => { leaveT = null; if (!open || feeding || own) return; if (glance ? job : occupied()) { if (!glance) leaveT = setTimeout(go, 900); return; } hide(); }; leaveT = setTimeout(go, glance ? 340 : 1100); return;
   }
+  if (isle.air()) steps(p, over, mode); if (over && document.elementFromPoint(p.x, p.y)?.closest?.('#step .round')) { clearTimeout(dwellT); dwellAt = null; return; }
   const can = prefs.hover !== false && !shut() && !isle.live.held && !feeding && (over ? mode !== 'peek' : at); if (!over && !at) spent = false;
   if (!can || spent) { clearTimeout(dwellT); dwellAt = null; return; }
   // No hand is ever quite still, so small movements along the edge still count as resting.
-  if (dwellAt && Math.hypot(p.x - dwellAt.x, p.y - dwellAt.y) < (at ? 40 : 7)) return; dwellAt = p; clearTimeout(dwellT); dwellT = setTimeout(() => { dwellAt = null; if (!open && !feeding && !spent && !shut() && !isle.live.held) show(true, { focus: false }); }, !top_() ? 320 : isle.live.mac ? (at ? 380 : 240) : isle.live.cover ? (isle.live.grip ? 110 : 300) : 170);
+  if (dwellAt && Math.hypot(p.x - dwellAt.x, p.y - dwellAt.y) < (at ? 40 : 7)) return; dwellAt = p; clearTimeout(dwellT); dwellT = setTimeout(() => { dwellAt = null; if (!open && !feeding && !spent && !shut() && !isle.live.held) show(true, { focus: false }); }, !top_() ? 320 : isle.air() && over ? (isle.acts()[0]?.id === 'song' ? 950 : 420) : isle.live.mac ? (at ? 380 : 240) : isle.live.cover ? (isle.live.grip ? 110 : 300) : 170);
 }
 api.on('press', () => { if (!open && isle.live.cover && !gripped()) { spent = true; clearTimeout(dwellT); dwellAt = null; } });
 api.on('pointer', hover);
@@ -374,7 +424,7 @@ function flow(L) {
 api.on('recording', (on) => { recording = on; isle.live.recording = on ? Date.now() : null; isle.refresh(); clock(); });
 let tick; const clock = () => { clearInterval(tick); const run = () => { const t = timers.filter((x) => x.end > Date.now()).sort((a, b) => a.end - b.end)[0], had = isle.live.timer?.id; isle.live.timer = t ?? null; if (had !== t?.id) isle.refresh(); isle.tick(); if (!t && !recording) clearInterval(tick); }; run(); if (timers.length || recording) tick = setInterval(run, 500); };
 api.on('timers', (t) => { timers = t; setTimers(t); clock(); if (tab === 'today') redraw(); if (open && tab === 'home') paintHome(); });
-api.on('timer-done', (t) => { isle.glow('#ff9f0a'); if (open) hide(); isle.peek([sym('timer'), words(t.label || 'Time is up', t.label ? 'Time is up' : 'Your timer has finished')], { ms: 12000, urgent: true, ring: true, click: () => isle.endPeek() }); });
+api.on('timer-done', (t) => { isle.glow('#8fbfff'); if (open) hide(); isle.peek([sym('timer'), words(t.label || 'Time is up', t.label ? 'Time is up' : 'Your timer has finished')], { ms: 12000, urgent: true, ring: true, click: () => isle.endPeek() }); });
 
 const pic = (src) => Object.assign(el('img', 'pic'), { src, alt: '' });
 // What was pressed a moment ago counts until the computer has said so too. If it never does, the button goes back to the truth.
@@ -387,8 +437,8 @@ api.on('media', (s) => { const mineS = isle.live.song; truth = s; if (guess) { i
 function song(s) {
   queueMicrotask(() => { mood(); verseRun(); });
   const was = isle.live.song; isle.live.song = s; panel.style.setProperty('--tint', s?.tint ?? '#e8e8ed'); shine(s); for (const u of [s?.art]) if (u && u !== ready.at(-1)) { const im = new Image(); im.src = u; im.decode().catch(() => {}); ready.push(im); if (ready.length > 2) ready.shift(); } isle.refresh(); if (open && tab === 'playing' && (!s || !was || s.song !== was.song || s.playing !== was.playing || s.art !== was.art || Math.abs(posNow(s) - posNow(was)) > 3)) { if (!s || !follow(s)) redraw(); }
-  if (s?.playing && s.fresh && !open) { clearTimeout(songT); songT = setTimeout(() => { const n = isle.live.song; if (!n?.playing || open) return; const w = isle.wave(5); w.style.setProperty('--tint', n.tint); isle.peek([n.art ? pic(n.art) : sym('music'), words(n.title, n.artist || n.app), w], { ms: 3600, mood: 'song', click: () => show(true, { on: 'playing' }) }); }, 900); }
-  if (open && tab === 'home') paintHome();
+  if (s?.playing && s.fresh && !open) { clearTimeout(songT); songT = setTimeout(() => { const n = isle.live.song; if (!n?.playing || open) return; const w = isle.wave(5); w.style.setProperty('--tint', n.tint); isle.peek([n.art ? pic(n.art) : sym('music'), words(n.title, n.artist || n.app), w], { ms: 2400, mood: 'song', click: () => show(true, { on: 'playing' }) }); }, 900); }
+  if (open && tab === 'home') paintHome(); if (isle.now() === 'step' && s) stepIn();
 } const shine = (s) => { const [a, b] = s?.glow ?? ['#0000', '#0000'], st = document.documentElement.style; st.setProperty('--c1', a); st.setProperty('--c2', b); };
 // A whisper of grain, so dark colours fade smoothly instead of in visible steps on laptop screens.
 { const c = document.createElement('canvas'), n = 96; c.width = c.height = n; const x = c.getContext('2d'), d = x.createImageData(n, n); for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 5; } x.putImageData(d, 0, 0); document.documentElement.style.setProperty('--grain', `url(${c.toDataURL()})`); }
@@ -397,15 +447,15 @@ let songT, soon = null;
 let catchT; api.on('cover', (c) => { const was = isle.live.cover; if (c === was) return; isle.live.cover = c; clearTimeout(catchT); if (c === 2) { clearTimeout(dwellT); dwellAt = null; if (open && glance) hide(); else if (!open) { isle.endPeek(); if (feeding) feed(false); } } isle.refresh(); if (was === 2) catchT = setTimeout(() => { if (open || quietNow()) return; if (asks.length) show(true, { on: 'claude', focus: false }); else isle.catchUp(); }, 1500); });
 api.on('dots', (d) => isle.dots(d)); api.on('grip', (g) => { isle.live.grip = g.grip; isle.live.held = g.held; if (g.held) clearTimeout(dwellT); lastHits = ''; wake(); });
 const whole = (h) => Math.round(h * devicePixelRatio) / devicePixelRatio;   // whole dots of the screen, exactly as high as the bar
-api.on('room', (r) => { const h = whole(r); if (isle.live.room === h) return; if (open) hide(); isle.live.room = h; isle.resettle(); isle.refresh(); });
-api.on('notch', (n) => { isle.live.notch = n; isle.refit(); isle.refresh(); });
+api.on('room', (r) => { const h = whole(r); if (isle.live.room === h) return; if (open) hide(); isle.live.room = h; seat(); isle.jump(); isle.resettle(); isle.refresh(); });
+api.on('notch', (n) => { const was = isle.air(); isle.live.notch = n; isle.refit(); if (live && was !== isle.air()) { seat(); isle.jump(); } isle.refresh(); });
 api.on('alert', (a) => { if (!open) isle.peek([sym('bell'), words(a.title, a.text || a.app), ...(a.eta ? [el('span', 'eta', a.eta)] : [])], { ms: 5200, width: 400 }); });
 api.on('soon', (e) => { soon = e; if (open) return redraw(); const b = e.join ? [btn('Join', (x) => { x.stopPropagation(); api.call('join', e.join); isle.endPeek(); })] : []; b[0]?.classList.add('go'); isle.peek([sym('calendar'), words(e.title, `In ${e.mins} min`), ...b], { ms: 9000, width: 400, click: () => show(true, { on: 'today' }) }); });
 let ahead = []; api.on('day', (l) => { ahead = l; soon = l.find((e) => !e.allDay) ?? null; if (open && tab === 'home') paintHome(); });
 api.on('got', async (g) => { if (open) return redraw(); const [n] = await api.call('describe', g.files.slice(0, 1)); isle.glow('#fff'); isle.peek([n?.thumb ? pic(n.thumb) : sym('inbox'), words(g.files.length > 1 ? `${g.files.length} files arrived` : n?.name ?? 'A file arrived', `From ${g.from}, on your shelf`)], { ms: 6000, urgent: true, click: () => show(true, { on: 'shelf' }) }); });
 api.on('sent', (n) => { if (!open) tell(`${n} sent`, 3000); }); api.on('trouble', (t) => tell(t, 6000, 'x')); api.on('said', (r) => tell(r.error ?? r.note, 3000, r.error ? 'x' : 'undo-2'));
-api.on('shelf', () => { if (tab === 'shelf') redraw(); if (open && tab === 'home') home1.fresh(); }); api.on('undo', () => { if (tab === 'undo') redraw(); }); api.on('clips', () => { if (open && tab === 'clips' && !q.value) clipList(); });
-function wear(s) { isle.live.stay = s.stay; if (isle.live.size !== s.size) { isle.live.size = s.size; isle.refit(); if (isle.isSmall()) isle.refresh(); } const g = s.look === 'glass'; if (g !== isle.live.glass) { isle.live.glass = g; if (g && open) isle.go('open'); else if (!g) isle.noGlass(); wake(); } document.body.classList.toggle('glass', g); if (!s.verse || !s.lyrics) isle.sing(null); }
+api.on('shelf', () => { shelved(); if (tab === 'shelf') redraw(); if (open && tab === 'home') home1.fresh(); }); api.on('undo', () => { if (tab === 'undo') redraw(); }); api.on('clips', () => { if (open && tab === 'clips' && !q.value) clipList(); });
+function wear(s) { isle.live.away = s.away ?? []; isle.live.stay = s.stay; if (isle.live.size !== s.size) { isle.live.size = s.size; isle.refit(); if (isle.isSmall()) isle.refresh(); } const g = s.look === 'glass'; if (g !== isle.live.glass) { isle.live.glass = g; if (g && open) isle.go('open'); else if (!g) isle.noGlass(); wake(); } document.body.classList.toggle('glass', g); if (!s.verse || !s.lyrics) isle.sing(null); }
 // The line being sung, for the small island.
 let verse = { song: null, lines: null }, verseT; const verseTick = async () => {
   const s = isle.live.song, want = prefs.verse && prefs.lyrics && s?.playing && top_(); if (!want) { if (isle.live.verse != null) { isle.sing(null); isle.refresh(); } return; }
@@ -414,13 +464,13 @@ let verse = { song: null, lines: null }, verseT; const verseTick = async () => {
 api.on('settings', async () => { const s = prefs = await api.call('settings'); wear(s); verseRun(); isle.refresh(); if (linked !== s.claude) { linked = s.claude; drawTabs(); } if (tab === 'settings') redraw(); if (open && tab === 'home') home1.fresh(); });
 api.on('calendar', (r) => { if (r.ok && !open) { isle.peek([sym('calendar'), words(`${r.name} is linked`, r.next ? `Next: ${r.next}` : 'Nothing in the next two days')], { ms: 6000, width: 400, urgent: true, click: () => show(true, { on: 'today' }) }); } calNews(r); if (tab === 'settings') redraw(); });
 api.on('update', () => { if (tab === 'settings') redraw(); });
-api.on('power', async (on) => { if (!prefs.lights || isle.live.cover === 2) return; const b = await navigator.getBattery?.().catch(() => null); if (on) isle.glow('#30d158'); if (!open) isle.peek([sym(on ? 'zap' : 'battery-medium'), words(on ? 'Charging' : 'On battery', b ? `${Math.round(b.level * 100)}%` : '')], { ms: 2600, width: 230 }); });
+api.on('power', async (on) => { if (!prefs.lights || isle.live.cover === 2) return; const b = await navigator.getBattery?.().catch(() => null); if (on) isle.glow('#30d158'); if (!open) { const n = b ? Math.round(b.level * 100) : null, r = el('span', `pw${on ? ' on' : n <= 20 ? ' low' : ''}`, n == null ? '' : `${n}%`), g = el('i'), f = el('u'); f.style.width = `${n ?? 60}%`; g.append(f); r.append(g); isle.peek([el('b', 'pw-t', on ? 'Charging' : 'On battery'), r], { ms: 2300, width: 262, height: 42, mood: 'slim' }); } });
 
 // ---------- What is going on ----------
 let going = []; const EV = 15 * 6e4, nearEvent = () => { const now = Date.now(), e = prefs.acts === false ? null : ahead.find((x) => !x.allDay && x.start - now < EV && x.start > now - 6e4); return e ? [{ id: 'event', app: '', start: e.start }] : []; };
 const gather = () => { const n = [...nearEvent(), ...going], k = JSON.stringify(n); if (k === JSON.stringify(isle.live.acts)) return; isle.live.acts = n; isle.refresh(); };
 api.on('acts', (l) => { going = l; gather(); if (open && tab === 'claude') redraw(); }); api.on('front', (a) => { if (a === isle.live.front) return; isle.live.front = a; isle.refresh(); }); setInterval(gather, 20000);
-api.on('loaded', (d) => { if (open) return; isle.peek([sym('file-down'), words(d.name, 'Downloaded')], { ms: 5000, width: 400, click: () => { api.send('reveal', d.file); isle.endPeek(); } }); });
+api.on('loaded', async (d) => { if (open) return; const [f] = await api.call('describe', [d.file]).catch(() => []) ?? [], tick = CHECK.cloneNode(true); tick.classList.add('tick'); if (open) return; isle.peek([f?.thumb ? pic(f.thumb) : sym('file-down'), words(d.name, f?.size ? `${f.size} in Downloads` : 'Downloaded'), tick], { ms: 2800, width: 380, click: () => { api.send('reveal', d.file); isle.endPeek(); } }); });
 api.on('claude-back', () => { if (open) return; isle.glow('#30d158'); isle.peek([sym('bot'), words('Claude is ready again', 'Your limit has started over')], { ms: 8000, width: 400, click: () => isle.endPeek() }); });
 const GO = { rec: 'ask', job: 'ask', timer: 'today', event: 'today', song: 'playing', claude: 'claude', limit: 'claude' }; $('bub').onclick = (e) => { e.stopPropagation(); show(true, { on: GO[e.currentTarget.dataset.id] ?? 'home' }); };
 // ---------- Claude Code ----------
@@ -464,18 +514,38 @@ async function rehearse() {
   const fake = { song: '-', title: 'A song', artist: 'Somebody', app: '', playing: true, pos: 40, dur: 200, at: Date.now(), next: true, prev: true, seek: true, tint: 'rgb(255,122,140)', glow: ['oklch(.62 .21 14)', 'oklch(.5 .2 300)'], art: pic1.toDataURL() };
   if (!used) { const H = $('home'); p.replaceChildren(); H.hidden = false; for (const [a, b] of Object.values(SKY)) { if (used) break; const w = $('wash'); w.style.setProperty('--w1', a); w.style.setProperty('--w2', b); w.style.setProperty('--wo', 0.4); await two(); } lit = ''; $('wash').style.setProperty('--w1', fake.glow[0]); home1.draw(H, { song: fake, soon: { id: '-', title: 'A meeting', start: Date.now() + 6e5, end: Date.now() + 9e5 }, timers: [] }, {}); await two(); if (!used) home1.draw(H, { song: fake, soon: null, timers: [{ id: 0, end: Date.now() + 6e5, total: 9e5, label: 'Tea' }] }, {}); anim(H, { opacity: 0, transform: 'translateX(14px)' }, 130); await two(); await two(); if (used) paintHome(); else { H.hidden = true; home1.draw(H, { song: isle.live.song, soon, timers }, {}); home1.rest(); } }
   if (!used) { const was = isle.live.song; unfake = () => { unfake = null; if (isle.live.song === fake) isle.live.song = was; shine(isle.live.song); mood(); }; isle.live.song = fake; shine(fake); document.body.dataset.mood = 'song'; light('song', true); const d = el('div'); await PANES.playing(d); if (!used) { await show1(...d.childNodes); await two(); await two(); } if (!used) leave(); unfake?.(); }
+  if (!used && isle.air()) { const m = el('div'); morePane(m); await show1(...m.childNodes); if (!used) await show1(ruler(() => {})); }
   for (const n of ['settings', 'shelf', 'today']) { if (used) return; const d = el('div'); await PANES[n](d); await show1(...d.childNodes); }
 }
 // Play the opening twice, too faint to see, so the graphics chip is ready and the first real opening is as smooth as the rest.
-for (const t of ['home', 'playing', 'today']) { if (used || open || feeding || isle.now() === 'peek') break; panel.style.opacity = '0.008'; $('peek').classList.toggle('on', t === 'home'); if (t !== 'home') { tab = t; $('pane').hidden = false; viewBox.hidden = $('home').hidden = true; await pane(); if (used) break; } isle.go('open'); if (t === 'today') await rehearse(); await new Promise((r) => setTimeout(r, 330)); if (used || open || isle.now() === 'peek') break; $('peek').classList.remove('on'); isle.go('compact'); isle.rest(); await new Promise((r) => setTimeout(r, 200)); }
+hush(true); const WARM = `1 ${navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0]} ${devicePixelRatio} ${isle.live.glass}`, warm = localStorage.getItem('warm') === WARM, t00 = performance.now();
+/** Every strength of blur is a small program of its own for the graphics chip, made when it is first needed. They are all made here, on everything that is ever blurred. */
+async function soften() {
+  const L = [inner, $('compact'), $('step'), $('peek'), $('zones'), $('dock')], had = L.map((e) => e.style.cssText), next = () => new Promise((r) => requestAnimationFrame(r)); $('step').replaceChildren(el('div', 'st-a', 'A')); if (!$('peek').firstChild) $('peek').append(el('b', '', 'A'));
+  for (const back of [1]) for (let b = 8.2; b > 0 && !used; b -= 0.55) { for (const e of L) { e.style.transition = 'none'; e.style.filter = `blur(${b.toFixed(2)}px)`; e.style.transform = `scale(${(1 - b / 200).toFixed(3)})`; if (e.id !== 'dock') e.style.opacity = String(back); } await next(); }
+  L.forEach((e, i) => { if (e.id === 'dock') { e.style.filter = e.style.transition = ''; } else e.style.cssText = had[i]; }); $('step').replaceChildren(); if (!used && isle.now() !== 'peek') $('peek').replaceChildren(); isle.setTall(tall);
+}
+for (const t of ['home', 'playing', 'today']) { if (used || open || feeding || isle.now() === 'peek') break; $('peek').classList.toggle('on', t === 'home'); if (t !== 'home') { tab = t; $('pane').hidden = false; viewBox.hidden = $('home').hidden = true; await pane(); if (used) break; } isle.go('open'); if (t === 'home' && !still.matches && !warm) { await new Promise((r) => setTimeout(r, 260)); await soften(); } if (t === 'today') await rehearse(); await new Promise((r) => setTimeout(r, 330)); if (used || open || isle.now() === 'peek') break; $('peek').classList.remove('on'); isle.go('compact'); isle.rest(); await new Promise((r) => setTimeout(r, 200)); }
+/** Then once through everything a person does first, with a pretend song: a message, the small first step, opening, the tabs, closing. */
+async function practise() {
+  const z = (ms) => new Promise((r) => setTimeout(r, ms)), as = (f) => { practising = true; try { f(); } finally { practising = false; } }, go = async (f, ms) => { if (used || feeding) return; as(f); await z(ms); }; if (used || open || !isle.air() || still.matches) return;
+  const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 200; for (const [i, k] of ['#2a4a7a', '#ff7a8c', '#ffb199'].entries()) { x.fillStyle = k; x.fillRect(0, i * 67, 200, 67); } const was = isle.live.song, fake = { song: '-', title: 'A song', artist: 'Somebody', app: '', playing: true, pos: 40, dur: 200, at: Date.now(), next: true, prev: true, seek: true, tint: 'rgb(255,122,140)', glow: ['oklch(.62 .21 14)', 'oklch(.5 .2 300)'], art: c.toDataURL() }, back = () => { unfake = null; if (isle.live.song === fake) { isle.live.song = was; shine(was); } }; unfake = back; isle.live.song = fake; shine(fake); isle.refresh();
+  {
+    await go(() => isle.peek([pic(fake.art), words('A song', 'Somebody'), isle.wave(5)], { ms: 9e5, mood: 'song', urgent: true }), 260); await go(() => isle.endPeek(), 230); await go(() => { isle.swell(true); }, 60); await go(stepIn, 260); await go(() => isle.rest(), 220);
+    await go(() => show(true, { on: 'home', focus: false }), 330); for (const t of ['playing', 'more', 'settings', 'home']) await go(() => go2(t), 210); await go(hide, 330);
+  }
+  if (!used) { back(); closedAt = 0; as(() => { reset(false); }); $('pane').replaceChildren(); isle.refresh(); }
+}
+// What was made is kept on the disk, so all this is only needed once for each version of the drawing and of the browser inside.
+if (!warm) { await practise(); if (!used) localStorage.setItem('warm', WARM); }
 if (isle.live.glass) isle.expect();   // one first look at the screen, so even the very first opening is glass
 if (!open && tab !== 'home') go2('home');
-panel.style.opacity = '';
+hush(false); document.body.dataset.ready = 1; console.info(`ready to be used after ${Math.round(performance.now())} ms, practised ${Math.round(performance.now() - t00)} ms`);
 if (hi.fresh) setTimeout(() => { if (!open) tell(`Mote is now ${hi.fresh}`, 4000, 'sparkles'); }, 1200);
 if (!hi.met) setTimeout(() => { if (!open) tell(top_() ? 'I live up here. Rest your pointer on this edge.' : 'I live on this edge. Rest your pointer here.', 7000, 'sparkles'); }, 900);
 
 // ---------- Little names ----------
 // The computer's own yellow or grey labels do not belong here. A name appears in the island's own style, after a moment, and never over what you are about to press.
 { const tip = el('div', 'tip'); tip.setAttribute('aria-hidden', 'true'); $('panel').append(tip); let t = 0, on = null; const off = () => { clearTimeout(t); on = null; tip.classList.remove('on'); };
-  addEventListener('pointerover', (e) => { const x = e.target.closest?.('[data-tip],[title]'); if (x === on) return; off(); if (!x) return; if (x.title) { x.dataset.tip = x.title; x.removeAttribute('title'); } if (x.getAttribute('aria-selected') === 'true' || !x.dataset.tip || x.textContent.trim() === x.dataset.tip) return; on = x; t = setTimeout(() => { if (!on?.isConnected || !open) return; tip.textContent = on.dataset.tip.split('\n')[0]; const b = on.getBoundingClientRect(), p = $('panel').getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, below = b.bottom - p.top + 6 + h < p.height - 6; tip.style.transform = `translate(${Math.round(Math.max(8, Math.min(p.width - w - 8, b.left - p.left + b.width / 2 - w / 2)))}px,${Math.round(below ? b.bottom - p.top + 6 : b.top - p.top - h - 6)}px)`; tip.classList.add('on'); }, 520); });
+  addEventListener('pointerover', (e) => { const x = e.target.closest?.('[data-tip],[title]'); if (x === on) return; off(); if (!x) return; if (x.title) { x.dataset.tip = x.title; x.removeAttribute('title'); } if (x.getAttribute('aria-selected') === 'true' || !x.dataset.tip || x.textContent.trim() === x.dataset.tip) return; on = x; t = setTimeout(() => { if (!on?.isConnected || !open) return; tip.textContent = on.dataset.tip.split('\n')[0]; const out = !!on.closest('#dock'), host = out ? document.body : $('panel'); if (tip.parentNode !== host) host.append(tip); tip.classList.toggle('out', out); const b = on.getBoundingClientRect(), p = host.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, below = b.bottom - p.top + 6 + h < p.height - 6; tip.style.transform = `translate(${Math.round(Math.max(8, Math.min(p.width - w - 8, b.left - p.left + b.width / 2 - w / 2)))}px,${Math.round(below ? b.bottom - p.top + 6 : b.top - p.top - h - 6)}px)`; tip.classList.add('on'); }, 520); });
   addEventListener('pointerdown', off, true); addEventListener('pointerleave', off); document.documentElement.addEventListener('pointerleave', off); isle.listenMode((m) => { if (m === 'open' || m === 'zones') isle.setOver(true); else off(); }); }

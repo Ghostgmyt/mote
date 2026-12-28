@@ -2,10 +2,13 @@
 export default async ({ app, isle, say, win, useTool }) => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms)), js = (x) => win.webContents.executeJavaScript(x), mode = () => js('ui.isle.now()'); let good = 0, bad = 0; const ok = (t, v, x = '') => { v ? good++ : bad++; console.log(v ? 'ok  ' : 'BAD ', t, v ? '' : x); };
   const cover = (level, held = false) => isle.testHeard({ t: 'cover', level, grip: false, held }), top = { x: 440, y: 0 }, away = { x: 440, y: 640 };
-  const ready = async () => { for (let i = 0; i < 200; i++) { if (win.isVisible() && (await js("!!window.ui&&document.getElementById('panel').style.opacity===''").catch(() => false))) return; await wait(100); } }; await ready(); await wait(500);
+  const ready = async () => { for (let i = 0; i < 200; i++) { if (win.isVisible() && (await js("!!window.ui&&document.body.dataset.ready==='1'").catch(() => false))) return; await wait(100); } }; await ready(); await wait(500);
   const rest = async () => { say('pointer', away); await wait(100); await js('ui.hide();1'); await wait(500); };
   const point = async () => { for (let i = 0; i < 4; i++) { say('pointer', { x: top.x + i, y: 0 }); await wait(150); } await wait(300); };
   cover(0); await rest(); await point(); ok('at the desktop, resting at the top opens it', (await mode()) === 'open', await mode()); await rest();
+  { const add = async () => { await js("ui.show(true,{on:'settings'});1"); await wait(900); }, say2 = () => { say('alert', { title: 'Hello', text: 'There' }); return wait(700); };   // Never over these apps
+    isle.testHeard({ t: 'front', app: 'Paint X' }); await wait(200); await add(); const b = await js("(()=>{const b=[...document.querySelectorAll('.awayset button')].find(x=>x.textContent==='Add Paint X');b?.click();return !!b})()"); await wait(500); ok('an app can be added', b && (await js("document.querySelector('.awayset .chip')?.textContent")) === 'Paint X'); await rest(); ok('it stays away from it', (await mode()) === 'tucked', await mode()); await say2(); ok('and brings no messages there', (await mode()) !== 'peek', await mode());
+    isle.testHeard({ t: 'front', app: 'Notepad' }); await wait(700); ok('and is back over another one', (await mode()) !== 'tucked', await mode()); await js('ui.isle.endPeek();1'); await add(); await js("document.querySelector('.awayset .chip').click();1"); await wait(500); ok('and can be allowed again', !(await js("!!document.querySelector('.awayset .chip')"))); await rest(); isle.testHeard({ t: 'front', app: '' }); await wait(300); }
   cover(0, true); await point(); ok('not while a game holds the mouse', (await mode()) !== 'open', await mode()); cover(0, false); await rest();
   await point(); ok('and again once it lets go', (await mode()) === 'open', await mode());
   cover(2); await wait(900); ok('a game starts: it closes', (await mode()) === 'tucked', await mode()); ok('and its window leaves the screen', !win.isVisible());

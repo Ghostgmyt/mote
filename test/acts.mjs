@@ -1,7 +1,7 @@
 // Live activities, with pretend notes from Claude, a pretend download and a pretend call. Too faint to see. MOTE_TEST=acts MOTE_CALM=1
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'mote-acts-')); process.env.MOTE_CLAUDE_HOME = T;
-export default async ({ app, win, isle, say }) => {
+export default async ({ app, win, isle, say, prefs }) => { prefs.met = true;   // without the greeting of the very first start
   let good = 0, bad = 0; const ok = (t, v, x = '') => { v ? good++ : bad++; console.log(v ? 'ok  ' : 'BAD ', t, v ? '' : x); }, wait = (ms) => new Promise((r) => setTimeout(r, ms)), js = (x) => win.webContents.executeJavaScript(x);
   const A = await import('../src/main/acts.js'), G = await import('../src/main/agents.js'), now = Date.now(), sec = Math.floor(now / 1000), hit = (at, type = 'five_hour', more = {}) => JSON.stringify({ type: 'assistant', isApiErrorMessage: true, quotaLimits: { status: 'rejected', resetsAt: at, rateLimitType: type, ...more } }), fine = JSON.stringify({ type: 'assistant', message: {} });
   const L = (...l) => G.readLimit(l.join('\n'), now); ok('sees a limit that was reached', L(fine, hit(sec + 3600))?.until === (sec + 3600) * 1000); ok('forgets it once Claude answers again', L(hit(sec + 3600), fine) === null); ok('forgets it when the time is up', L(hit(sec - 5)) === null); ok('a weekly one lasts longer', L(hit(sec + 9e4, 'seven_day'))?.from < now); ok('not when it goes on with extra use', L(hit(sec + 60, 'five_hour', { isUsingOverage: true })) === null); ok('damaged notes do no harm', L('{"quotaLimits":', 'x', '') === null);
