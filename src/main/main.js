@@ -52,11 +52,16 @@ const roomHeight = () => fit(home().bounds.width, home().bounds.height, { size: 
   const me = strip = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, 'host/room.ps1'), '-Height', String(roomHeight()), '-OwnPid', String(process.pid)], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] }); me.stderr.on('data', (d) => console.error('room', String(d).slice(0, 300))); me.on('error', () => {}); me.stdin.on('error', () => {}); me.on('exit', () => { if (strip === me) { strip = null; bar(); } }); bar();
 }
 /** The bar in that strip. It leaves with the strip, and steps aside for full-screen apps. */
+/** Windows pushes everything out of a strip that is being reserved, the bar and the island included. Both belong exactly there, so they are put back. */
+function settleBar(at) {
+  if (barWin && !barWin.isDestroyed()) { const b = barWin.getBounds(); if (Math.abs(b.x - at.x) > 1 || Math.abs(b.y - at.y) > 1 || Math.abs(b.width - at.width) > 2 || Math.abs(b.height - at.height) > 4) barWin.setBounds(at); }
+  if (win && !win.isDestroyed() && prefs.home === 'top' && Math.abs(win.getBounds().y - home().bounds.y) > 1) place();
+}
 let barWin = null, told = 0; function bar() {
   const down = strip ? roomHeight() : 0; if (down !== told) { told = down; say('room', down); }
   if (!strip && !(TEST && process.env.MOTE_BAR)) { barWin?.destroy(); barWin = null; return; } const b = home().bounds, h = roomHeight(), at = { x: b.x, y: b.y, width: b.width, height: h + 11 }, tell = () => { if (barWin && !barWin.isDestroyed()) barWin.webContents.send('bar', { app: isle.state().front, h }); };
   if (!barWin || barWin.isDestroyed()) { const w = barWin = new BrowserWindow({ ...at, show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, thickFrame: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: false, alwaysOnTop: true, title: 'Mote bar', webPreferences: { preload: view('preload.cjs'), sandbox: true, contextIsolation: true, spellcheck: false } }); w.setIgnoreMouseEvents(true); w.setAlwaysOnTop(true, 'pop-up-menu'); w.webContents.on('will-navigate', (e) => e.preventDefault()); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.loadFile(view('bar.html')); w.webContents.once('did-finish-load', () => { w.ready = true; bar(); }); return; }
-  if (!barWin.ready) return; if (barWin.at !== JSON.stringify(at)) { barWin.at = JSON.stringify(at); barWin.setBounds(at); } tell(); if (isle.state().cover === 2) { if (barWin.isVisible()) barWin.hide(); } else if (!barWin.isVisible() && win?.isVisible()) { barWin.showInactive(); barWin.setAlwaysOnTop(true, 'pop-up-menu'); win.moveTop(); }
+  if (!barWin.ready) return; settleBar(at); for (const ms of [250, 900, 2500]) setTimeout(() => settleBar(at), ms); tell(); if (isle.state().cover === 2) { if (barWin.isVisible()) barWin.hide(); } else if (!barWin.isVisible() && win?.isVisible()) { barWin.showInactive(); barWin.setAlwaysOnTop(true, 'pop-up-menu'); win.moveTop(); }
 }
 function createWindow() {
   // acceptFirstMouse: a Mac throws away the first click on any window that is not in front, and Mote never is, so without this nothing on it could be pressed.
