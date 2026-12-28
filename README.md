@@ -51,10 +51,15 @@ It is only in memory while you use it: five minutes after the last word, or at o
 `MOTE_TEST=ram` measures how much memory Mote takes, and `test/ram.ps1 -Id <process id>` measures one that is running.
 
 ## What leaves the computer
-Files never go to a server, and neither does the mirror: the camera is on only while you look at it. These do go out, and only when used: the city for the weather (Open-Meteo), an email you send or open, to your own mail service, a look at Mote's own page for a new version, song name, artist and length (lyrics), a currency lookup, your calendar link to its own server, and a question you send to Claude or ChatGPT.
+Files never go to a server, and neither does the mirror: the camera is on only while you look at it. These do go out, and only when used: the city for the weather (Open-Meteo), an email you send or open, to your own mail service, a look at Mote's own page for a new version, song name, artist and length (lyrics), the cover of a Spotify song on a Mac that does not hand it over (from Spotify itself), a currency lookup, your calendar link to its own server, and a question you send to Claude or ChatGPT.
 
 ## Live activities
 What is going on stays in the small island while it lasts, and a second one gets a little circle beside it: calls and downloads (Windows), Claude Code, timers, your next event and music. All of it is read on your own computer. For calls, Mote sees which app uses the microphone, never the sound. For Claude, it shows what it is doing, and when a limit you reached starts over; how much of a limit is used is not written anywhere on the computer, so Mote does not show it.
+
+## On a Mac
+Without a notch, Mote stays out of the menu bar until something is going on, like a song. When you go to your menus it steps aside. It opens when you rest the pointer at the very top, in the middle, in every app, also in full screen. If you want it always there: Settings, Show it, Always.
+
+It shows the song of any player the Mac reports. Spotify and Music are also heard directly. The first time you open Mote while one of them is on, your Mac may ask whether Mote may control it. Say yes, or later turn it on in System Settings, Privacy & Security, Automation.
 
 ## Games and films
 While a game or a film fills the screen, Mote is not there: its window leaves the screen, nothing opens, and its shortcuts belong to the game. What came meanwhile and still matters is shown a moment after. Only a timer you set yourself still rings.

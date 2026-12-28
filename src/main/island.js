@@ -26,12 +26,19 @@ export function glow(im) {
 const NICE = [[/spotify/i, 'Spotify'], [/chrome/i, 'Chrome'], [/msedge|edge/i, 'Edge'], [/firefox|308046B0AF4A39CB/i, 'Firefox'], [/opera/i, 'Opera'], [/brave/i, 'Brave'], [/ZuneMusic|ZuneVideo/i, 'Media Player'], [/vlc/i, 'VLC'], [/apple.*music/i, 'Apple Music'], [/foobar/i, 'foobar2000'], [/tidal/i, 'TIDAL'], [/deezer/i, 'Deezer'], [/whatsapp/i, 'WhatsApp'], [/telegram/i, 'Telegram']];
 const niceApp = (a) => NICE.find(([r]) => r.test(a))?.[1] ?? (isMac ? a : '');
 
+function dress(s, bytes) { try { const im = nativeImage.createFromBuffer(bytes), z = im.getSize(); if (!im.isEmpty()) { const k = Math.min(z.width, z.height), sq = im.crop({ x: Math.round((z.width - k) / 2), y: Math.round((z.height - k) / 2), width: k, height: k }); s.art = sq.resize({ width: Math.min(k, 240), quality: 'best' }).toDataURL(); s.tint = tint(sq); s.glow = glow(sq); } } catch (e) { console.error('cover', e.message); } }
+/** The cover of a Spotify song, from Spotify's own public page for it. Only used when the computer does not hand the cover over. */
+const sleeves = new Map(); async function sleeve(track) {
+  if (!/^spotify:track:[A-Za-z0-9]{22}$/.test(track)) return null; if (sleeves.has(track)) return sleeves.get(track); if (sleeves.size > 20) sleeves.delete(sleeves.keys().next().value);
+  try { const o = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(track)}`, { signal: AbortSignal.timeout(9000) }).then((r) => (r.ok ? r.json() : null)), u = new URL(o?.thumbnail_url ?? 'x:'); if (u.protocol !== 'https:' || !/(^|\.)(scdn\.co|spotifycdn\.com)$/.test(u.hostname)) return null; const b = Buffer.from(await fetch(u, { signal: AbortSignal.timeout(9000) }).then((r) => r.arrayBuffer())); sleeves.set(track, b); return b; } catch (e) { console.error('sleeve', e.message); return null; }
+}
+let askedAt = 0;
 function heard(m) {
   switch (m.t) {
     case 'media': {
       if (!m.on) { song = null; return say('media', null); }
       const same = song && song.song === m.song, s = { ...m, app: niceApp(m.app), art: same ? song.art : null, glow: same ? song.glow : null, tint: same ? song.tint : '#e8e8ed', fresh: !same };
-      if (m.art) try { const im = nativeImage.createFromBuffer(Buffer.from(m.art, 'base64')), z = im.getSize(); if (!im.isEmpty()) { const k = Math.min(z.width, z.height), sq = im.crop({ x: Math.round((z.width - k) / 2), y: Math.round((z.height - k) / 2), width: k, height: k }); s.art = sq.resize({ width: Math.min(k, 240), quality: 'best' }).toDataURL(); s.tint = tint(sq); s.glow = glow(sq); } } catch (e) { console.error('cover', e.message); }
+      if (m.art) dress(s, Buffer.from(m.art, 'base64')); else if (m.track && !s.art) sleeve(m.track).then((b) => { if (b && song?.song === m.song && !song.art) { dress(song, b); say('media', song); } });
       delete s.t; const id = m.app; s.icon = same ? song.icon : null; song = s; say('media', s); song.fresh = false; if (!s.icon) host.appIcon(id).then((i) => { if (i && song === s) { s.icon = i; say('media', s); } }); return;
     }
     case 'clip': if (waiting && !m.secret) seek(); if (!prefs.clips) return; if (m.secret) return; clips.take(describe).then((c) => c && say('clips')).catch((e) => console.error('clips', e.message)); return;
@@ -41,7 +48,8 @@ function heard(m) {
     case 'mic': return acts.heardMic(m);
     case 'drag': return say('dragging', m.on);
     case 'press': return say('press');
-    case 'notch': return say('notch', { w: m.w, h: m.h });
+    case 'notch': // Without a notch, whatever is always in the middle of the menu bar lies on top of somebody's menus. So there it shows only while something is going on, unless it is chosen again.
+      if (isMac && !m.h && !prefs.noNotch) { prefs.noNotch = true; if (prefs.stay === 'always') { prefs.stay = 'auto'; say('settings'); } savePrefs(); } return say('notch', { w: m.w, h: m.h });
     case 'alerts': access = m.access; muted = !!m.muted; return say('settings');
     case 'alert': return alertIn(m);
   }
@@ -99,8 +107,9 @@ const noteFile = () => path.join(app.getPath('userData'), 'scratch.txt');
 const PLAYERS = [/^spotify$/i, /^apple music$/i, /^music$/i, /^youtube music$/i, /^(tidal|deezer|anghami|amazon music|itunes)$/i], player = async () => { const l = await host.installedApps().catch(() => []); for (const r of PLAYERS) { const a = l.find((x) => r.test(x.name)); if (a) return a; } return null; };
 /** What the interface may ask for. Everything not named here is refused. */
 export const calls = {
-  media: ({ do: what, to }) => (['toggle', 'next', 'prev', 'seek'].includes(what) ? process.env.MOTE_CALM ? true : host.media(what, to).then(() => true, (e) => { console.error('media', e.message); return false; }) : false),
+  media: ({ do: what, to }) => (['toggle', 'next', 'prev', 'seek'].includes(what) ? process.env.MOTE_CALM ? true : host.media(what, to, song?.via).then(() => true, (e) => { console.error('media', e.message); return false; }) : false),
   volume: ({ to } = {}) => host.volume(to == null ? null : Math.max(0, Math.min(1, +to || 0))).catch(() => null),
+  'song-now': async () => { if (!isMac || song || Date.now() - askedAt < 8000) return null; askedAt = Date.now(); const r = await host.playerSays(); if (r?.title && !song) heard({ t: 'media', on: true, song: [r.app, r.title, r.artist, r.album].join('|'), ...r, at: Date.now(), next: true, prev: true, seek: r.dur > 0 }); return r?.refused ? { refused: r.refused } : null; },
   lyrics: () => (prefs.lyrics && song ? lyrics.find(song) : { off: true }),
   outputs: () => host.outputs().catch(() => []), 'use-output': (id) => host.useOutput(String(id)).then(() => true, () => false),
   today: () => today().catch(() => ({ has: true, errors: 1, events: [] })), batteries: () => host.batteries().catch((e) => { console.error('batteries', e.message); return []; }),

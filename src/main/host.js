@@ -126,8 +126,20 @@ export function openApp(id) {
 export const officeScript = path.join(dir, 'office.ps1');
 
 // ---------- Sound, music, bin, batteries ----------
-const jxa = (body) => osa(`ObjC.import('Foundation'); $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/MediaRemote.framework/').load; ${body}`, 'JavaScript');
-export async function media(what, to) {
+const jxa = (body) => osa(`ObjC.import('Foundation'); $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/MediaRemote.framework/').load; ${body} $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.5));`, 'JavaScript');   // it has to stay a moment: gone too soon, the player never hears of it
+/** Asked once, when somebody opens Mote while Spotify or Music is open and nothing was heard yet. The Mac then asks the person whether Mote may. */
+let refused = null; export async function playerSays() {
+  if (!isMac || calm) return null; const up = await run('/bin/ps', ['-axo', 'comm=']).catch(() => ''), l = ['Spotify', 'Music'].filter((a) => new RegExp(`/${a}\\.app/Contents/MacOS/${a}$`, 'm').test(up)); if (!l.length) return null; if (refused && l.includes(refused)) return { refused };
+  for (const a of l) try {
+    const r = JSON.parse(await osa(`const a = Application('${a}'), t = a.currentTrack, g = (f) => { try { return f(); } catch (e) { if (e.errorNumber === -1743) throw e; return null; } }, s = String(a.playerState()); JSON.stringify(s === 'stopped' ? {} : { title: g(() => t.name()), artist: g(() => t.artist()), album: g(() => t.album()), dur: g(() => t.duration()), pos: g(() => a.playerPosition()), track: ${a === 'Spotify' ? 'g(() => t.id())' : "''"}, playing: s === 'playing' })`, 'JavaScript'));
+    if (r.title) return { ...r, dur: (a === 'Spotify' ? r.dur / 1000 : r.dur) || 0, pos: r.pos || 0, artist: r.artist ?? '', album: r.album ?? '', app: a, via: a };
+  } catch (e) { if (/-1743|not authori[sz]ed/i.test(e.message)) { refused = a; return { refused }; } console.error('player', e.message.slice(0, 160)); }
+  return null;
+}
+const ORDER = { toggle: 'playpause', next: 'next track', prev: 'previous track' };
+export async function media(what, to, via) {
+  // The app that announced the song is told directly. If the Mac does not let Mote do that, the general way is tried.
+  if (isMac && (via === 'Spotify' || via === 'Music')) try { return await osa(`tell application "${via}" to ${what === 'seek' ? `set player position to ${+to || 0}` : ORDER[what]}`); } catch (e) { console.error('player', e.message.slice(0, 160)); }
   if (isWin) return ask('media', { do: what, to }, 5000);
   if (what === 'seek') return jxa(`ObjC.bindFunction('MRMediaRemoteSetElapsedTime', ['void', ['double']]); $.MRMediaRemoteSetElapsedTime(${+to || 0});`);
   return jxa(`ObjC.bindFunction('MRMediaRemoteSendCommand', ['bool', ['int', 'id']]); $.MRMediaRemoteSendCommand(${{ toggle: 2, next: 4, prev: 5 }[what]}, $());`);

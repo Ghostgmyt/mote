@@ -36,7 +36,7 @@ export function acts() {
 }
 const busyNow = () => acts().length > 0, first = () => acts()[0]?.id;
 /** Where it rests when nobody is using it. On Windows it stays out of sight whenever a window is using the top of the screen. */
-const restMode = () => (side() ? (live.cover === 2 ? 'tucked' : busyNow() && live.stay === 'always' ? 'compact' : live.near && live.stay === 'always' ? 'compact' : live.near || live.stay === 'always' ? 'lip' : 'tucked') : live.cover === 2 ? 'tucked' : live.stay === 'always' ? 'compact' : live.mac && live.bar ? (busyNow() ? 'compact' : 'tucked') : live.cover ? 'tucked' : busyNow() ? 'compact' : 'lip');
+const restMode = () => (live.aside && !side() ? 'tucked' : side() ? (live.cover === 2 ? 'tucked' : busyNow() && live.stay === 'always' ? 'compact' : live.near && live.stay === 'always' ? 'compact' : live.near || live.stay === 'always' ? 'lip' : 'tucked') : live.cover === 2 ? 'tucked' : live.stay === 'always' ? 'compact' : live.mac && live.bar ? (busyNow() ? 'compact' : 'tucked') : live.cover ? 'tucked' : busyNow() ? 'compact' : 'lip');
 export const isSmall = () => ['tucked', 'lip', 'compact', 'peek'].includes(mode);
 export const now = () => mode;
 function size() {

@@ -239,3 +239,15 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 |---|---|---|---|
 | 1 | Typing in a maximised window hides the pointer, Mote takes that for a game, leaves, and stays away as long as that window is maximised. This was a real bug since 0.8.0 | A window with a title bar only counts when it locks the mouse in, and that is looked at again every time | Reproduced on the real screen, then tested |
 | 2 | A maximised game that only hides the pointer is no longer seen as a game | The island stays, but does not react to a pointer that is hidden | Rule tested |
+
+## A MacBook without a notch (29 December, version 0.9.2)
+| | What could happen | What Mote does | Checked |
+|---|---|---|---|
+| 1 | It does nothing over full-screen apps, which on a Mac are everyday apps. This was a real bug: the rule was made for games on Windows | Nothing comes up by itself there, but the pointer at the top opens it | Reproduced and tested with Safari on a real Mac |
+| 2 | It lies on top of the menus in the menu bar. This was a real bug | Without a notch it only shows while something is going on, and steps aside when the pointer goes to the menus | Tested and photographed |
+| 3 | It opens while somebody only passes the top on the way to a menu or a tab | On a Mac the spot is much narrower and the pointer has to rest twice as long | In the code |
+| 4 | Play, pause and skip do nothing on a Mac. This was a real bug: the small program that presses them ended too soon | It stays half a second | Tested with a real player on a real Mac |
+| 5 | The Mac does not say what Spotify is playing | Mote also hears what Spotify and Music announce by themselves, and asks them once when it is opened | Tested with the same announcement, not with Spotify itself |
+| 6 | Somebody says no when the Mac asks about Spotify | Now Playing says where to turn it on | In the code |
+| 7 | Somebody had chosen Always on such a Mac | It changes to Auto-hide once, and can be chosen again | In the code |
+| 8 | Any of this changes Windows | Every change is only for a Mac | All Windows tests run again |

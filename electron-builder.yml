@@ -45,6 +45,6 @@ mac:
   extendInfo:
     LSUIElement: true
     NSCameraUsageDescription: The mirror shows you what your camera sees. Nothing is saved or sent.
-    NSAppleEventsUsageDescription: Mote looks at the file or page you have open, so it can offer to help with it.
+    NSAppleEventsUsageDescription: Mote shows the song that is playing, and looks at the file or page you have open so it can offer to help with it.
     NSCalendarsUsageDescription: Mote shows your next meetings.
 dmg: { title: Mote, writeUpdateInfo: false }

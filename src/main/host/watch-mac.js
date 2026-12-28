@@ -7,9 +7,29 @@ const SECRET = ['org.nspasteboard.ConcealedType', 'org.nspasteboard.TransientTyp
 
 let Req = null; try { $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/MediaRemote.framework/').load; Req = $.NSClassFromString('MRNowPlayingRequest'); } catch (e) {}
 let lastKey = '', lastSong = '';
+// Newer Macs do not always tell other programs what is playing. Spotify and Music also announce every song and every pause to the whole Mac by themselves. That needs no permission, so it is the second way.
+let told = null; const EARS = { 'com.spotify.client.PlaybackStateChanged': 'Spotify', 'com.apple.Music.playerInfo': 'Music' };
+function announced(n) {
+  const from = EARS[js(n.name)], i = ObjC.deepUnwrap(n.userInfo) || {}, state = String(i['Player State'] || ''); if (!from) return;
+  if (state === 'Stopped' || !i.Name) { if (told && told.via === from) told = null; return; }
+  const ms = +(i.Duration || i['Total Time'] || 0), was = told && told.title === i.Name && told.artist === (i.Artist || '') ? told : null, pos = i['Playback Position'] != null ? +i['Playback Position'] : was ? was.pos + (was.playing ? (Date.now() - was.at) / 1000 : 0) : 0;
+  told = { via: from, app: from, title: i.Name, artist: i.Artist || '', album: i.Album || '', playing: state === 'Playing', pos, dur: ms / 1000, at: Date.now(), track: String(i['Track ID'] || '') };
+}
+// Kept here on purpose: the Mac does not hold on to a listener, so one that only lives inside the braces below is swept away after a few seconds, and only the first song would be heard.
+let ear = null, ears = false; try {
+  ObjC.registerSubclass({ name: 'MoteEars', methods: { 'heard:': { types: ['void', ['id']], implementation: (n) => { try { announced(n); } catch (e) {} } } } });
+  ear = $.MoteEars.alloc.init; const c = $.NSDistributedNotificationCenter.defaultCenter; for (const k in EARS) c.addObserverSelectorNameObjectSuspensionBehavior(ear, 'heard:', k, $(), 4); ears = true;
+} catch (e) {}
+/** The song as the app itself announced it. */
+function second() {
+  const t = told, name = [t.app, t.title, t.artist, t.album].join('|'), key = ['2', name, t.playing, Math.round(t.pos), Math.round(t.dur)].join('|'); if (key === lastKey) return; lastKey = key; lastSong = '';
+  say({ t: 'media', on: true, song: name, title: t.title, artist: t.artist, album: t.album, app: t.app, via: t.via, track: t.track, playing: t.playing, pos: t.pos, dur: t.dur, at: t.at, next: true, prev: true, seek: t.dur > 0 });
+}
 function song() {
+  if (!Req) { if (told) second(); return; }
   const item = Req.localNowPlayingItem, info = item && !item.isNil() ? item.nowPlayingInfo : null;
   const g = (k) => js(info.valueForKey('kMRMediaRemoteNowPlayingInfo' + k)), title = info && !info.isNil() ? g('Title') : null;
+  if (told && (!title || (told.playing && !Req.localIsPlaying))) return second();
   if (!title) { if (lastKey !== 'none') { lastKey = 'none'; lastSong = ''; say({ t: 'media', on: false }); } return; }
   let app = ''; try { app = js(Req.localNowPlayingPlayerPath.client.displayName) || ''; } catch (e) {}
   const playing = !!Req.localIsPlaying, artist = g('Artist') || '', album = g('Album') || '', name = [app, title, artist, album].join('|'), pos = g('ElapsedTime') || 0, dur = g('Duration') || 0;
@@ -27,7 +47,7 @@ function covered() {
 function run() {
   try { const s = $.NSScreen.screens.objectAtIndex(0), top = s.safeAreaInsets.top; say({ t: 'notch', h: top, w: top ? s.frame.size.width - s.auxiliaryTopLeftArea.size.width - s.auxiliaryTopRightArea.size.width : 0 }); } catch (e) {}
   const pb = $.NSPasteboard.generalPasteboard, drag = $.NSPasteboard.pasteboardWithName('Apple CFPasteboard drag');
-  let clip = pb.changeCount, apps = running(), n = 0, down = false, dc = 0, said = 0, cover = -1; say({ t: 'ready', media: !!Req });
+  let clip = pb.changeCount, apps = running(), n = 0, down = false, dc = 0, said = 0, cover = -1; say({ t: 'ready', media: !!Req, ears });
   for (;;) {
     $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.06)); n++;
     try {
@@ -36,9 +56,10 @@ function run() {
       if (down && said < 2 && drag.changeCount !== dc) { const p = $.NSEvent.mouseLocation, f = $.NSScreen.screens.objectAtIndex(0).frame.size, y = f.height - p.y, to = y < 170 && Math.abs(p.x - f.width / 2) < f.width * 0.3 ? 2 : y < f.height * 0.6 ? 1 : 0; if (to > said) { said = to; say({ t: 'drag', on: to }); } }
     } catch (e) {}
     if (n % 7 === 0) try { const c = pb.changeCount; if (c !== clip) { clip = c; const ty = ObjC.deepUnwrap(pb.types) || []; say({ t: 'clip', secret: ty.some((x) => SECRET.includes(x)) }); } } catch (e) {}
-    if (n % 6 === 0 && Req) try { song(); } catch (e) {}
+    if (n % 6 === 0 && (Req || told)) try { song(); } catch (e) { if (told) try { second(); } catch (x) {} }
     if (n % 16 === 8) try { const c = covered(); if (c !== cover) { cover = c; say({ t: 'cover', level: c }); } } catch (e) {}
-    if (n % 25 === 0) try { const now = running(); for (const p in apps) if (!now[p]) say({ t: 'closed', exe: p, id: '', name: apps[p], title: apps[p] }); apps = now; } catch (e) {}
+    if (n % 25 === 0) try { const now = running(); for (const p in apps) if (!now[p] && told && told.via === apps[p]) { told = null; if (lastKey[0] === '2') { lastKey = 'none'; say({ t: 'media', on: false }); } } for (const p in apps) if (!now[p]) say({ t: 'closed', exe: p, id: '', name: apps[p], title: apps[p] }); apps = now; } catch (e) {}
+    if (n % 500 === 0 && ear) ear.hash;   // still in use, for whoever tidies up
     if (n % 40 === 0 && $.getppid && $.getppid() === 1) return;   // Mote has gone, so stop too
   }
 }

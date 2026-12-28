@@ -17,6 +17,8 @@ let W = 380, home = 'top', tab = 'home', glance = false, linked = false, holding
 const whenUp = (f) => { if (down) later.push(f); else f(); };
 /** A game or a film fills the screen. Nothing opens by itself then. */
 const quietNow = () => isle.live.cover === 2;
+/** On a Mac people use full-screen for every app, not only for games. Nothing comes up by itself there, but whoever goes to the top gets Mote. */
+const shut = () => quietNow() && !isle.live.mac;
 const letGo = () => { if (!down) return; setTimeout(() => { down = false; const l = later; later = []; for (const f of l) f(); }); };
 /** The same, for something that was already on its way when the button went down. */
 const handsOff = () => (down ? new Promise((r) => later.push(r)) : null);
@@ -79,7 +81,7 @@ $('gear').onclick = () => go2(tab === 'settings' ? 'home' : 'settings'); $('note
 /** What to show first: whatever matters right now. */
 const best = () => (asks.length || (['claude', 'limit'].includes(isle.acts()[0]?.id) && /claude/i.test(isle.live.front)) ? 'claude' : job || recording || (['busy', 'done', 'chat'].includes(screenState) && Date.now() - closedAt < 90000) || has() ? 'ask' : 'home');
 function show(fresh = true, { on, focus = true } = {}) {
-  if (open) { if (on) go2(on); if (focus) pin(); return; } open = true; been = false; clearTimeout(leaveT); leaveT = null; if (!used) $('pane').replaceChildren(); used = true; unfake?.(); glance = !focus; panel.style.opacity = ''; near = {};
+  if (open) { if (on) go2(on); if (focus) pin(); return; } isle.live.aside = false; clearTimeout(asideT); asideT = null; if (isle.live.mac && !isle.live.song) api.call('song-now').then((r) => { const was = isle.live.refused; isle.live.refused = r?.refused ?? null; if (was !== isle.live.refused && tab === 'playing') redraw(); }); open = true; been = false; clearTimeout(leaveT); leaveT = null; if (!used) $('pane').replaceChildren(); used = true; unfake?.(); glance = !focus; panel.style.opacity = ''; near = {};
   const keep = job || (['busy', 'done', 'chat'].includes(screenState) && Date.now() - closedAt < 90000);
   inner.inert = false; api.send('raise'); if (!keep && fresh) reset(false); isle.go('open');
   const next = on ?? best(); if (tab === 'ask') kept = keeps() ? viewBox.firstElementChild : null; tab = ''; go2(keep && !on ? 'ask' : next); if (keep && !on) $('view').hidden = false; if (focus) { api.send('open', true); if (usesList()) q.focus({ preventScroll: true }); } battery(); wall();
@@ -331,8 +333,14 @@ let dwellT, dwellAt = null, spent = false, leaveT;
 let been = false, keyAt = 0; addEventListener('keydown', () => { keyAt = Date.now(); }, true);
 const occupied = () => down || Date.now() - keyAt < 4000 || (q.value.trim() && usesList()) || !!drill || (tab === 'ask' && ['busy', 'done', 'chat'].includes(screenState)) || tab === 'mirror' || tab === 'mail' || (['settings', 'note'].includes(tab) && Date.now() - keyAt < 15000) || !!document.activeElement?.closest?.('#pane input, #pane textarea');
 const inside = (p, m = 0) => { const b = isle.box(); return p.x > b.x - m && p.x < b.x + b.w + m && p.y > b.y - m && p.y < b.y + b.h + m; };
-const mid = () => { const b = isle.box(); return b.y + b.h / 2; }, edge = (p) => (top_() ? p.y <= (gripped() ? 8 : 1) && Math.abs(p.x - isle.TOP_W / 2) < 250 : (isle.live.at === 'right' ? p.x >= isle.SIDE_W - 2 : p.x <= 1) && Math.abs(p.y - mid()) < 60);
+const mid = () => { const b = isle.box(); return b.y + b.h / 2; }, edge = (p) => (top_() ? p.y <= (gripped() ? 8 : 1) && Math.abs(p.x - isle.TOP_W / 2) < (isle.live.mac ? Math.max(95, isle.live.notch.w / 2 + 10) : 250) : (isle.live.at === 'right' ? p.x >= isle.SIDE_W - 2 : p.x <= 1) && Math.abs(p.y - mid()) < 60);
+/** The menu bar of a Mac belongs to its menus. When the pointer goes there, beside the island, the island steps aside until it leaves again. */
+let asideT = null; function stepAside(p) {
+  const go = isle.live.mac && top_() && !open && !feeding && isle.now() !== 'peek' && p.y >= 0 && p.y < (isle.live.bar || 24) && !(isle.now() !== 'tucked' && inside(p, 4)); if (go === !!isle.live.aside) { clearTimeout(asideT); asideT = null; return; }
+  if (!asideT) asideT = setTimeout(() => { asideT = null; isle.live.aside = go; if (!open) isle.refresh(); }, go ? 130 : 350);
+}
 function hover(p) {
+  stepAside(p);
   const mode = isle.now(), over = mode !== 'tucked' && inside(p), at = edge(p); isle.setOver(over);
   if (!open && (top_() ? p.y < 300 && Math.abs(p.x - isle.TOP_W / 2) < 520 : Math.abs(p.y - mid()) < 220)) isle.expect();
   if (!top_()) { const n = (isle.live.at === 'right' ? isle.SIDE_W - p.x : p.x) < 110 && Math.abs(p.y - mid()) < 130; if (n !== isle.live.near) { isle.live.near = n; if (!open) isle.refresh(); } }
@@ -340,10 +348,10 @@ function hover(p) {
     clearTimeout(dwellT); if (inside(p, 18)) { been = true; clearTimeout(leaveT); leaveT = null; return; } if (feeding || own || leaveT || (!glance && (!been || prefs.leave === false))) return;
     const go = () => { leaveT = null; if (!open || feeding || own) return; if (glance ? job : occupied()) { if (!glance) leaveT = setTimeout(go, 900); return; } hide(); }; leaveT = setTimeout(go, glance ? 340 : 1100); return;
   }
-  const can = prefs.hover !== false && !quietNow() && !isle.live.held && !feeding && (over ? mode !== 'peek' : at); if (!over && !at) spent = false;
+  const can = prefs.hover !== false && !shut() && !isle.live.held && !feeding && (over ? mode !== 'peek' : at); if (!over && !at) spent = false;
   if (!can || spent) { clearTimeout(dwellT); dwellAt = null; return; }
   // No hand is ever quite still, so small movements along the edge still count as resting.
-  if (dwellAt && Math.hypot(p.x - dwellAt.x, p.y - dwellAt.y) < (at ? 40 : 7)) return; dwellAt = p; clearTimeout(dwellT); dwellT = setTimeout(() => { dwellAt = null; if (!open && !feeding && !spent && !quietNow() && !isle.live.held) show(true, { focus: false }); }, !top_() ? 320 : isle.live.cover ? (isle.live.grip ? 110 : 300) : 170);
+  if (dwellAt && Math.hypot(p.x - dwellAt.x, p.y - dwellAt.y) < (at ? 40 : 7)) return; dwellAt = p; clearTimeout(dwellT); dwellT = setTimeout(() => { dwellAt = null; if (!open && !feeding && !spent && !shut() && !isle.live.held) show(true, { focus: false }); }, !top_() ? 320 : isle.live.mac ? (at ? 380 : 240) : isle.live.cover ? (isle.live.grip ? 110 : 300) : 170);
 }
 api.on('press', () => { if (!open && isle.live.cover && !gripped()) { spent = true; clearTimeout(dwellT); dwellAt = null; } });
 api.on('pointer', hover);
