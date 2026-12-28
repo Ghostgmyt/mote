@@ -53,13 +53,13 @@ export const pause = () => { if (stream || starting) idleT ??= setTimeout(stop, 
 export const listen = (f) => { onReady = f; };
 export const ready = () => ok;
 export const amount = () => shown; export const visible = () => seen;
-export function draw(x, y, w, h, r, part = 1) {
+export function draw(x, y, w, h, r, part = 1, from = -99) {
   if (!ok || (!gl && !setup())) { if (seen) wipe(); return 0; } 
   shown = part; if (shown < 0.01) { shown = 0; if (seen) wipe(); return 0; } see(true);
  
-  const d = devicePixelRatio, W = Math.round(innerWidth * d), H = Math.round(innerHeight * d), key = [x, y, w, h, r, shown].map((v) => v.toFixed(2)).join(); if (!fresh && key === last) return shown; last = key;
+  const d = devicePixelRatio, W = Math.round(innerWidth * d), H = Math.round(innerHeight * d), key = [x, y, w, h, r, shown, from].map((v) => v.toFixed(2)).join(); if (!fresh && key === last) return shown; last = key;
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; gl.viewport(0, 0, W, H); }
   if (fresh && frame) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame); gl.generateMipmap(gl.TEXTURE_2D); painted = true; } fresh = false;
-  gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.floor((x - 2) * d), Math.floor(H - (y + h + 2) * d), Math.ceil((w + 4) * d), Math.ceil((h + 4) * d));
+  gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST); const top = Math.max(y - 2, from); gl.scissor(Math.floor((x - 2) * d), Math.floor(H - (y + h + 2) * d), Math.ceil((w + 4) * d), Math.ceil((y + h + 2 - top) * d));
   gl.uniform4f(u.box, x, y, w, h); gl.uniform2f(u.res, W, H); gl.uniform2f(u.off, ...off); gl.uniform2f(u.disp, ...disp); gl.uniform1f(u.rad, r); gl.uniform1f(u.dpr, d); gl.uniform1f(u.on, shown); gl.uniform1f(u.dark, 0.5); gl.drawArrays(gl.TRIANGLES, 0, 3); return shown;
 }

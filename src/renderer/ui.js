@@ -34,7 +34,7 @@ function layout() { isle.draw(); moveMarks(); tellHits(isle.now() !== 'tucked' ?
 function gripped() { return top_() && isle.live.cover === 1 && !!isle.live.grip; }
 addEventListener('pointerdown', (e) => { if (!open && !feeding && !e.button && isle.now() === 'tucked' && gripped()) show(); });
 onFrame(layout);
-new ResizeObserver(() => { const h = Math.min(H - 24, inner.offsetHeight); if (h !== tall) { tall = h; isle.setTall(h); wake(); } }).observe(inner);
+new ResizeObserver(() => { const h = Math.min(H - 24, inner.offsetHeight); if (h !== tall) { tall = h; isle.setTall(h); wake(); } }).observe(inner, { box: 'border-box' });   // with its edges: room above the content counts too
 
 const words = (title, text) => { const w = el('div', 'what'), b = el('b', '', title); b.dir = 'auto'; w.append(b); if (text) { const t = el('span', '', text); t.dir = 'auto'; w.append(t); } return w; };
 const sym = (n) => isle.notice(n);
@@ -378,6 +378,7 @@ const ready = [];   // pictures decoded before they are needed, so opening never
 let songT, soon = null;
 api.on('cover', (c) => { isle.live.cover = c; if (c === 2 && isle.now() !== 'open') isle.endPeek(); isle.refresh(); });
 api.on('grip', (g) => { isle.live.grip = g; lastHits = ''; wake(); });
+api.on('room', (h) => { if (isle.live.room === h) return; if (open) hide(); isle.live.room = h; isle.resettle(); isle.refresh(); });
 api.on('notch', (n) => { isle.live.notch = n; isle.refit(); isle.refresh(); });
 api.on('alert', (a) => { if (!open) isle.peek([sym('bell'), words(a.title, a.text || a.app), ...(a.eta ? [el('span', 'eta', a.eta)] : [])], { ms: 5200, width: 400 }); });
 api.on('soon', (e) => { soon = e; if (open) return redraw(); const b = e.join ? [btn('Join', (x) => { x.stopPropagation(); api.call('join', e.join); isle.endPeek(); })] : []; b[0]?.classList.add('go'); isle.peek([sym('calendar'), words(e.title, `In ${e.mins} min`), ...b], { ms: 9000, width: 400, click: () => show(true, { on: 'today' }) }); });
@@ -419,7 +420,7 @@ api.on('claude', ({ list: l, event: e }) => {
 });
 
 const greet = async (n = 0) => { try { return await api.call('hello'); } catch (e) { if (n > 40) throw e; await new Promise((r) => setTimeout(r, 150)); return greet(n + 1); } };   // never left half drawn because the app was a moment slower
-const hi = await greet(); isle.useIcons(hi.icons); isle.useBehind(() => api.call('behind')); prefs = hi.settings; linked = !!prefs.claude; isle.live.mac = hi.mac; isle.live.cover = hi.cover; isle.live.grip = hi.grip; timers = hi.timers; setTimers(timers);
+const hi = await greet(); isle.useIcons(hi.icons); isle.useBehind(() => api.call('behind')); prefs = hi.settings; linked = !!prefs.claude; isle.live.mac = hi.mac; isle.live.cover = hi.cover; isle.live.grip = hi.grip; isle.live.room = hi.room ?? 0; timers = hi.timers; setTimers(timers);
 $('gear').replaceChildren(isle.svg('settings')); { const m = isle.svg('search'); m.classList?.add('mag'); $('back').after(m); } $('note').replaceChildren(isle.svg('note')); delete $('tabs').dataset.has; live = true; for (const [i, n, t, u] of [[0, 'wand-sparkles', 'Change', 'Convert, edit, print'], [1, 'send', 'Send', 'To any device'], [2, 'inbox', 'Shelf', 'Keep it handy']]) zones[i].append(isle.svg(n), el('b', '', t), el('small', '', u));
 attach({ redraw, hide, give, tell: (t, ic) => tell(t, 2600, ic), tab: (t, a) => { pin(); go2(t, a); }, dragOut, pin, focused: () => open && !glance });
 attachCards({ stop: () => { if (job) api.send('stop', job); }, thumb: () => $('pane').querySelector('.pics img') ?? held.querySelector('.pics img'), run: quiet, finish: (r) => { drill = null; r.stopped ? go(-1) : finish(r, 'Send'); }, start, hide, tab: (t, a) => { pin(); go2(t, a); }, sent: () => { isle.glow('#30d158'); setTimeout(() => { if (tab === 'send') { hide(); reset(); } }, 1500); }, clear: () => { reset(false); go2('send'); }, pick: async () => { const f = await api.call('pick'); if (f) { await give({ files: f }); go2('send'); } } });

@@ -6,7 +6,9 @@ const $ = (id) => document.getElementById(id), body = document.body;
 export const TOP_W = 880, SIDE_W = 440, OPEN_W = 790, NOTCH_W = 800, ZONES_W = 560, SIDE_OPEN = 384;
 const sp = (x, speed, damp = 1, eps = 0.03) => new Spring(x, { speed, bounce: 1 - damp, eps });
 const w = sp(170, 0.4), h = sp(0, 0.4), r = sp(10, 0.4), f = sp(0, 0.3), cy = sp(400, 0.42);
-export const live = { song: null, cover: 0, bar: 0, notch: { w: 0, h: 0 }, timer: null, job: null, recording: null, mac: false, glass: false, stay: 'auto', verse: null, at: 'top', y: 0.5, H: 800, near: false, screen: [1536, 864], size: 'fit' };
+export const live = { song: null, cover: 0, bar: 0, notch: { w: 0, h: 0 }, timer: null, job: null, recording: null, mac: false, glass: false, stay: 'auto', verse: null, at: 'top', y: 0.5, H: 800, near: false, screen: [1536, 864], size: 'fit', room: 0 };
+/** With the bar on, everything that opens comes out from under it. This is how far down that is. */
+const under = () => (side() || live.notch.h ? 0 : live.room);
 /** The small island's own measures on this screen. */
 let mine = fit(1536, 864); export const refit = () => { mine = fit(...live.screen, { bar: live.mac ? live.bar : 0, size: live.size }); body.style.setProperty('--ch', `${live.notch.h || mine.h}px`); return mine; };
 export const side = () => live.at !== 'top';
@@ -37,8 +39,8 @@ function size() {
   const n = live.notch;
   switch (mode) {
     case 'open': return [n.h ? NOTCH_W : OPEN_W, tall, 30, 12];
-    case 'zones': return [n.h ? n.w + 430 : ZONES_W, 100 + n.h, 30, 12];
-    case 'peek': return [Math.max(peekW, n.w + 60), peekH + n.h, 24, 10];
+    case 'zones': return [n.h ? n.w + 430 : ZONES_W, 100 + n.h + under(), 30, 12];
+    case 'peek': return [Math.max(peekW, n.w + 60), peekH + n.h + under(), 24, 10];
     case 'compact': { const wide = live.verse && live.song?.playing ? Math.max(mine.w, verseW) : busyNow() ? compactW : mine.w; return [n.w ? n.w + (busyNow() ? (live.verse ? 2 * Math.min(210, verseW / 2) : 84) : 0) : wide, n.h || mine.h, n.h ? n.h * 0.36 : mine.r, n.h ? 6 : mine.f]; }
     case 'lip': return [mine.lip, 5, 4, 0];
     default: return [120, 0, 4, 0];
@@ -51,7 +53,7 @@ function move(before) {
   // Growing has a touch of life in it, settling has none.
   const [sW, sH, d] = bigger ? [0.36, 0.36, 0.8] : up ? [0.3, 0.3, 0.94] : [0.32, 0.32, 0.86];
   w.tune(sW, 1 - d).go(W); h.tune(sH, 1 - d).go(H); r.tune(sH).go(R); f.tune(0.3).go(F); cy.go(middle(H));
-  const n = live.notch.h; for (const id of ['peek', 'zones']) $(id).style.marginTop = n ? `${n}px` : '';
+  const n = live.notch.h, rm = under(); for (const id of ['peek', 'zones']) $(id).style.marginTop = n + rm ? `${n + rm}px` : ''; body.classList.toggle('roomy', rm > 0); body.style.setProperty('--rm', `${rm}px`);
   // Beside a notch the buttons sit left and right of it, so no height is wasted above them.
   body.classList.toggle('notched', !!n && !side()); $('inner').style.setProperty('--nh', `${n}px`); $('inner').style.setProperty('--nw', `${live.notch.w}px`);
   wake();
@@ -74,6 +76,8 @@ export const expect = () => { if (live.glass && live.cover !== 2 && isSmall()) {
 export const rest = () => { if (mode !== 'peek') go(restMode()); };
 /** Called when the music, a timer or the windows underneath change. */
 export function refresh() { drawCompact(); if (['tucked', 'lip', 'compact'].includes(mode)) go(restMode()); else beat(); }
+/** Something around it changed, so it takes its measures again where it stands. */
+export const resettle = () => move(mode);
 export const setTall = (t) => { tall = t; if (mode === 'open') { move('open'); } };
 
 let faces = '';
@@ -128,11 +132,12 @@ export function draw() {
   panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (seen === 'hidden') return;
   if (floats()) {
     // It hangs from the top edge like the black one. The glass itself is drawn taller, so its upper rim is off the screen and no line shows there.
-    const k = glass.draw(x, -48, W, H + 48, R, part(H, live.notch.h || mine.h)); fl.style.visibility = fr.style.visibility = 'hidden'; panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`; panel.style.background = `rgb(0 0 0/${(glass.ready() ? 1 - k : 1).toFixed(3)})`; return;
+    const rm = under(), k = H > rm + 1 ? glass.draw(x, rm - 48, W, H - rm + 48, R, part(H, live.notch.h || mine.h), rm) : (glass.visible() && glass.wipe(), 0); fl.style.visibility = fr.style.visibility = 'hidden'; panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`; panel.style.background = `rgb(0 0 0/${(glass.ready() ? 1 - k : 1).toFixed(3)})`; return;
   }
   panel.style.background = '';
   panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`;
-  fl.style.transform = `translate(${(x - 12 + 0.3).toFixed(2)}px,0) scale(${(F / 12).toFixed(3)})`; fr.style.transform = `translate(${(x + W - 0.3).toFixed(2)}px,0) scale(${(F / 12).toFixed(3)})`;
+  const rm = under(), low = rm && H > rm + 3 ? rm - 0.4 : 0, F2 = low ? Math.min(F, (H - rm) / 2) : F;   // the soft curves sit where it leaves the bar
+  fl.style.transform = `translate(${(x - 12 + 0.3).toFixed(2)}px,${low}px) scale(${(F2 / 12).toFixed(3)})`; fr.style.transform = `translate(${(x + W - 0.3).toFixed(2)}px,${low}px) scale(${(F2 / 12).toFixed(3)})`;
   if (lr.classList.contains('go')) { lr.style.width = panel.style.width; lr.style.height = panel.style.height; lr.style.transform = panel.style.transform; lr.style.borderRadius = panel.style.borderRadius; }
 }
 function drawSide() {

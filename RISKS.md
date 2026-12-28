@@ -168,3 +168,4 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 6 | Mote.app cannot be made on a Mac | Anything half made is removed and Mote opens without it | Rehearsed with stand-ins for Apple's tools |
 | 7 | A key meant for another app closes or reloads the island | That menu is gone, and only Quit ends Mote | Guarded |
 | 8 | Mac parts are missing | All of them were really downloaded for an M1 | Tested, not run on a Mac |
+| 9 | With the bar on, the opened island sits on top of the bar | It opens from under the bar, also messages and the drop places, and the time and battery are not shown twice. This was a real bug | Tested on every tab |
