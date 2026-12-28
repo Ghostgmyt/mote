@@ -1,10 +1,26 @@
-# Mote (working name)
+# Mote
 
-An island at the top of your screen, for Windows and Mac. It shows your music, your day and what your computer is doing, and it does everyday jobs with whatever you drop on it. Free. No account.
+A small helper that lives at the top of your screen, on Windows and Mac. Your music with its words, your day, the weather, a shelf for files, and everyday jobs on whatever you drop on it: convert, shrink, cut out, translate, send, print. Free.
 
-## Open it
-- **Windows:** double-click `Open Mote.cmd`.
-- **Mac:** open Terminal, type `bash ` with a space after it, drag `Open Mote.command` onto the window and press Return. The first time it fetches the Mac parts into this folder (about 350 MB) and makes **Mote.app** there. After that, just double-click Mote. To test every part, do the same with `Check Mote.command`; it writes a report to your Desktop.
+![Mote, open](docs/mote.png)
+
+## Download
+
+### [Windows: download Mote-Setup.exe](https://github.com/Ghostgmyt/mote/releases/latest/download/Mote-Setup.exe)
+Open it. That is all: Mote installs itself and appears at the top of your screen.
+If Windows shows a blue box, press **More info**, then **Run anyway**.
+
+### [Mac: download Mote-Mac.dmg](https://github.com/Ghostgmyt/mote/releases/latest/download/Mote-Mac.dmg)
+For Macs with an Apple chip (M1 or newer).
+1. Open it and drag **Mote** onto **Applications**.
+2. Open Mote from Applications. The first time, your Mac says it cannot check it. Press **Done**.
+3. Open **System Settings, Privacy & Security**, scroll down and press **Open Anyway**. Only this once.
+
+Why the warning? Windows and Apple show it for apps whose maker has not paid them for a certificate. Mote is free and all of its code is here to read.
+
+**New versions arrive by themselves.** You never have to download it again for them, except when Mote tells you so.
+
+**Optional:** for chatting, writing and translating on your own computer, Mote uses [Ollama](https://ollama.com), which is free. Install it, then run `ollama pull qwen3:4b-instruct` once. Everything else works without it.
 
 ## Use it
 - Rest your pointer on the top middle edge of the screen. Move away and it leaves.
@@ -41,6 +57,11 @@ Now Playing has a button that plays a playlist you choose, or the album you list
 
 ## Updates
 Mote looks for a new version every six hours, fetches it quietly (about 0.6 MB) and starts it when you are away from the computer. Every version is signed, and one that does not start is dropped for the last good one. To send one out: raise `version` in `package.json`, run `node tools/release.mjs`, and put the two files from `dist` in a new GitHub release. The address is `updates` in `package.json`: `https://github.com/<owner>/<name>/releases/latest/download/`. If the parts in `dependencies` or Electron change, people are asked to download Mote again instead.
+
+## From the code
+With Node.js 22 or newer: `npm ci`, then `npm start`. Or, in a copy of this folder:
+- **Windows:** double-click `Open Mote.cmd`.
+- **Mac:** open Terminal, type `bash ` with a space after it, drag `Open Mote.command` onto the window and press Return. The first time it fetches the Mac parts into this folder (about 350 MB) and makes **Mote.app** there. After that, just double-click Mote. To test every part, do the same with `Check Mote.command`; it writes a report to your Desktop.
 
 ## For developers
 `src/main` is the app, `src/renderer` the interface, `src/main/host` the Windows and Mac helpers. `src/boot.js` starts the newest checked version. `test/update.mjs` tests the updater, and `MOTE_TEST=press MOTE_CALM=1` presses every button slowly. Tests run with `MOTE_TEST=<name>` for each file in `test/`; build sample files first with `node test/fixtures.mjs <folder>`. Test copies are invisible, except `click`, which has to be on screen.

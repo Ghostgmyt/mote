@@ -1,0 +1,49 @@
+# The installers people download. Made on GitHub's own Windows and Mac computers, see .github/workflows/build.yml
+appId: app.mote.helper
+productName: Mote
+copyright: MIT, Ghostgmyt
+asar: false          # an update brings only Mote's own code and uses the outside parts from here
+npmRebuild: false
+publish: null
+directories: { output: dist/installers, buildResources: assets }
+afterPack: tools/after-pack.cjs
+files:
+  - src/**
+  - assets/**
+  - models/**
+  - '!models/**/*.onnx'
+  - package.json
+  - CREDITS.md
+  - LICENSE
+  # never used by Mote on Windows or a Mac
+  - '!node_modules/onnxruntime-web/**'
+  - '!node_modules/tesseract.js/**'
+  - '!node_modules/tesseract.js-core/**'
+  - '!node_modules/@napi-rs/canvas*/**'
+  - '!node_modules/pdfjs-dist/{legacy,types,web,image_decoders}/**'
+  - '!node_modules/**/*.map'
+extraResources:
+  - { from: bin, to: bin }
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: assets/icon.png
+nsis:                # one double-click: no questions, no administrator, and Mote opens
+  oneClick: true
+  perMachine: false
+  runAfterFinish: true
+  createDesktopShortcut: always
+  deleteAppDataOnUninstall: false
+  differentialPackage: false
+  artifactName: Mote-Setup.exe
+mac:
+  target: [{ target: dmg, arch: [arm64] }]
+  icon: assets/icon.png
+  category: public.app-category.utilities
+  identity: null     # no paid Apple certificate. tools/after-pack.cjs signs it for this Mac only
+  artifactName: Mote-Mac.dmg
+  extendInfo:
+    LSUIElement: true
+    NSCameraUsageDescription: The mirror shows you what your camera sees. Nothing is saved or sent.
+    NSAppleEventsUsageDescription: Mote looks at the file or page you have open, so it can offer to help with it.
+    NSCalendarsUsageDescription: Mote shows your next meetings.
+dmg: { title: Mote, writeUpdateInfo: false }

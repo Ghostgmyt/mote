@@ -14,9 +14,9 @@ export function choose(base, home) {
   const s = state(home), own = read(path.join(base, 'package.json')), dir = s.version && path.join(home, s.version); if (!dir) return base;
   if (!newer(s.version, own.version) || s.parts !== parts(own) || !fs.existsSync(path.join(dir, 'src/main/main.js'))) return base;   // Mote itself was downloaded again since, and is newer
   if (s.trying >= 2) { keep(home, { bad: [...(s.bad ?? []), s.version].slice(-5), ...(s.before ? { version: s.before, parts: s.parts } : {}) }); return choose(base, home); }   // it never came up twice in a row, so it is not used again
-  if (!s.works) keep(home, { ...s, trying: (s.trying ?? 0) + 1 }); link(base, home); return dir;
+  if (!s.works) keep(home, { ...s, trying: (s.trying ?? 0) + 1 }); link(base, home); link(base, dir); return dir;
 }
-/** The fetched copy uses the outside parts of the installed one, through a link beside it. */
+/** The fetched copy uses the outside parts of the installed one, through a link beside it, and one inside it for pages that ask for a part by its place. */
 function link(base, home) { const at = path.join(home, 'node_modules'), to = path.join(base, 'node_modules'); try { if (fs.realpathSync(at) === fs.realpathSync(to)) return; } catch {} try { fs.unlinkSync(at); } catch {} fs.symlinkSync(to, at, 'junction'); }
 
 /** Looks after updates while Mote is running. */
