@@ -138,10 +138,10 @@ async function go(dir = 0) {
 function paintHome() { if (tab === 'home') home1.draw($('home'), { song: isle.live.song, soon, timers, events: ahead }, { lit: () => { if (tab === 'home') mood(); }, go: (t, a) => { pin(); go2(t, a); }, timer: () => { pin(); go2('ask'); choose({ id: 'timer', tool: true, title: 'Set a timer', ask: 'How long, like 10 min tea' }); } }); else home1.rest(); if (!open) home1.rest(); isle.beat(); }
 /** The date and time, beside the battery. */
 let wallT; function wall() { clearTimeout(wallT); if (!open) return; const d = new Date(), w = $('when'); w.replaceChildren(document.createTextNode(d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '')), el('b', '', d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))); wallT = setTimeout(wall, 60050 - (Date.now() % 60000)); }
-const CLIP = { link: 'link', text: 'type', picture: 'image' };
+const CLIP = { link: 'link', text: 'type', picture: 'image', files: 'file' };
 async function clipList(dir = 0) {
   const my = ++seq, l = await api.call('clip-list', q.value); if (my !== seq || tab !== 'clips') return; const box = el('div'), s = await api.call('settings'); await handsOff(); if (my !== seq || tab !== 'clips') return;
-  rows = l.map((c) => ({ id: c.id, clip: c, title: c.kind === 'picture' ? `Picture, ${c.size}` : c.text, hint: ago(c.at), icon: null, kind: c.kind, thumb: c.thumb, pin: c.pin }));
+  rows = l.map((c) => ({ id: c.id, clip: c, title: c.kind === 'files' ? c.name : c.kind === 'picture' ? `Picture, ${c.size}` : c.text, hint: c.gone ? 'Moved or deleted' : ago(c.at), gone: c.gone, icon: null, kind: c.kind, thumb: c.thumb, pin: c.pin }));
   if (rows.length) box.append(makeList());
   else { const b = el('div', 'blank'); b.append(el('b', '', !s.clips ? 'Not remembering copies' : q.value ? 'No match' : 'Nothing copied yet'), document.createTextNode(!s.clips ? 'You can turn this on in Settings.' : q.value ? 'Try fewer letters.' : 'Copy something and it waits for you here for a day.')); box.append(b); list = null; }
   swap(box, dir); if (list) { index = 0; aim(0, true); }
@@ -169,7 +169,7 @@ function aim(i, jump) {
 // ---------- Doing ----------
 async function choose(r, key) {
   if (!r) return; pin();
-  if (r.clip) { if (key) { hide(); if (!(await api.call('clip-paste', r.id))) tell('Copied. Paste it where you need it.'); } else { await api.call('clip-copy', r.id); hide(); tell('Copied', 1500); } return; }
+  if (r.clip) { if (r.gone) return tell('That file was moved or deleted.', 2600); if (key) { hide(); if (!(await api.call('clip-paste', r.id))) tell('Copied. Paste it where you need it.'); } else { await api.call('clip-copy', r.id); hide(); tell('Copied', 1500); } return; }
   if (r.near) return give({ ...r.near });
   if (drill) { const a = drill, opt = r.typed ? r.title : r.pick; if (a.tool) { drill = null; return tool({ ...a, opt }); } return start(a, opt); }
   if (r.need) { const f = await api.call('pick'); if (!f) return; await give({ files: f }); const s = await api.call('suggest', { input, q: '' }), a = s.rows.find((x) => x.id === r.id); return a ? choose(a) : tell('That does not work with this kind of file.'); }

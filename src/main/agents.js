@@ -28,19 +28,21 @@ export function step(name, i = {}) {
     case 'Grep': case 'Glob': return `Looking for ${short(i.pattern, 60)}`; case 'WebFetch': return `Reading ${short(i.url, 80)}`; case 'WebSearch': return `Searching for ${short(i.query, 80)}`; case 'Agent': case 'Task': return short(i.description) || 'Asking a helper'; default: return `Using ${short(String(name).replace(/^mcp__/, '').replace(/_+/g, ' '), 60)}`;
   }
 }
+/** The same in one word, for the small island. */
+export const doing = (n) => (/^(Edit|MultiEdit|NotebookEdit|Write)$/.test(n) ? 'Editing' : /^(Read|WebFetch)$/.test(n) ? 'Reading' : /^(Grep|Glob|WebSearch|ToolSearch)$/.test(n) ? 'Searching' : /^(Bash|PowerShell)$/.test(n) ? 'Running' : 'Working');
 /** What exactly would run, in full: the person has to see all of it before they say yes. */
 export const exact = (name, i = {}) => (i.command ?? (i.file_path ? `${i.file_path}${i.new_string != null ? `\n\n${i.new_string}` : i.content != null ? `\n\n${i.content}` : ''}` : i.url ?? JSON.stringify(i, null, 2)));
-const show = () => [...sessions.values()].filter((s) => Date.now() - s.at < 6 * 36e5).sort((a, b) => b.at - a.at).slice(0, 6).map(({ id, name, state, step: st, last, at, tool, what, since }) => ({ id, name, state, step: st, last, at, tool, what, since }));
+const show = () => [...sessions.values()].filter((s) => Date.now() - s.at < 6 * 36e5).sort((a, b) => b.at - a.at).slice(0, 6).map(({ id, name, state, step: st, last, at, tool, what, doing }) => ({ id, name, state, step: st, last, at, tool, what, doing }));
 export const list = show;
 const push = (event) => tell({ list: show(), event });
 function heard(m, res) {
   const id = String(m.session_id ?? '?').slice(0, 80), s = sessions.get(id) ?? { id, name: base(m.cwd) || 'Claude Code', state: 'working', step: 'Starting', at: Date.now() }; if (m.hook_event_name !== 'SessionEnd') sessions.set(id, s); s.at = Date.now(); const done = () => { res.writeHead(200); res.end(); };
   switch (m.hook_event_name) {
-    case 'UserPromptSubmit': Object.assign(s, { state: 'working', step: short(m.prompt) || 'Thinking', last: null, since: Date.now() }); done(); return push();
-    case 'PreToolUse': if (s.state !== 'asking') Object.assign(s, { state: 'working', step: step(m.tool_name, m.tool_input), since: s.since ?? Date.now() }); done(); return push();
+    case 'UserPromptSubmit': Object.assign(s, { state: 'working', step: short(m.prompt) || 'Thinking', last: null, doing: 'Thinking' }); done(); return push();
+    case 'PreToolUse': if (s.state !== 'asking') Object.assign(s, { state: 'working', step: step(m.tool_name, m.tool_input), doing: doing(m.tool_name) }); done(); return push();
     case 'PostToolUse': if (s.state === 'asking' && !asking.has(id)) s.state = 'working'; done(); return push();
     case 'Notification': done(); return;
-    case 'Stop': answer(id, null); Object.assign(s, { state: 'done', since: null, step: 'Finished', last: short(unmark(m.last_assistant_message), 600) }); done(); return push({ kind: 'done', id, name: s.name, text: short(unmark(m.last_assistant_message), 200) });
+    case 'Stop': answer(id, null); Object.assign(s, { state: 'done', doing: null, step: 'Finished', last: short(unmark(m.last_assistant_message), 600) }); done(); return push({ kind: 'done', id, name: s.name, text: short(unmark(m.last_assistant_message), 200) });
     case 'SessionEnd': answer(id, null); sessions.delete(id); done(); return push();
     case 'PermissionRequest': {
       answer(id, null); const what = String(exact(m.tool_name, m.tool_input)).slice(0, 20000); Object.assign(s, { state: 'asking', tool: m.tool_name, what, step: step(m.tool_name, m.tool_input) });

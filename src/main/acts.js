@@ -2,11 +2,11 @@
 import fs from 'node:fs'; import path from 'node:path';
 /** Apps that only hold the microphone while somebody is talking to somebody. For the others it just says the microphone is on. */
 const CALLS = /discord|zoom|teams|whatsapp|skype|slack|telegram|webex|signal|viber|messenger|phone link|line\b/i, PART = /\.(crdownload|part|partial|opdownload|download)$/i;
-let was = null, tell = () => {}, on = () => true, claude = () => [], limit = () => null, done = () => {}, back = () => {}, mic = null, dir = null, load = null, last = '', timer = null, poll = null, before = null;
+let word = '', wordAt = 0, was = null, tell = () => {}, on = () => true, claude = () => [], limit = () => null, done = () => {}, back = () => {}, mic = null, dir = null, load = null, last = '', timer = null, poll = null, before = null;
 export function list() {
-  if (!on()) return []; const o = [], now = Date.now(), c = claude().filter((s) => s.state === 'working' && s.since && now - s.at < 12 * 6e4).sort((a, b) => a.since - b.since)[0], l = limit(); if (was && was.until <= now) { was = null; back(); } if (l) was = l;
+  if (!on()) return []; const o = [], now = Date.now(), c = claude().filter((s) => s.state === 'working' && now - s.at < 12 * 6e4).sort((a, b) => b.at - a.at)[0], l = limit(); if (was && was.until <= now) { was = null; back(); } if (l) was = l;
   if (mic) o.push({ id: 'call', app: mic.app, call: CALLS.test(mic.app), since: mic.since });
-  if (l && l.until > now) o.push({ id: 'limit', app: 'Claude', from: l.from, until: l.until }); else if (c) o.push({ id: 'claude', app: 'Claude', since: c.since });
+  if (l && l.until > now) o.push({ id: 'limit', app: 'Claude', from: l.from, until: l.until }); else if (c) { if (!word || now - wordAt > 2500) { const d = c.doing ?? 'Working'; if (d !== word) { word = d; wordAt = now; } } o.push({ id: 'claude', app: 'Claude', doing: word }); } else word = '';   // the word stays a moment, so it can be read
   if (load) o.push({ id: 'download', app: '', size: load.size }); return o;
 }
 /** Tells the island, but only when something is different. */

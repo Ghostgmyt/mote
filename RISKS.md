@@ -176,3 +176,8 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 14 | The limit shows although Claude works again | The last answer decides, and the time Claude itself wrote down | Tested |
 | 15 | A download that was cancelled is announced | Only a new finished file is | Tested |
 | 16 | The circle can't be pressed, or presses go through to the window behind | It has its own place in the list of what Mote takes presses for | Tested |
+| 17 | Over a dark app the glass and the black bar look like one | The glass never shows the bar, and keeps a frost of its own | Drawn over a light and a dark app |
+| 18 | A copied file was moved before it is pasted | It says so, and pastes nothing | Tested |
+| 19 | Mote presses Play on a song with the same name as the playlist | Your Library comes first, and the name has to match exactly | Tested on a pretend window |
+| 20 | Spotify changes its window and the button stops working | Mote says it did not start instead of saying it did | Tested |
+| 21 | A mistyped address is suggested for ever | Each one can be forgotten with the small x | Tested |

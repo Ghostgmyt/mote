@@ -225,3 +225,13 @@ textarea{display:block;width:100%;height:150px;resize:none;padding:12px 14px;bor
 #bub svg{width:13px;height:13px}#bub img{width:62%;height:62%;border-radius:4px;object-fit:cover}#bub .ring{width:15px;height:15px}
 .roomy #bub{background:#0f0f0f;box-shadow:inset 0 0 0 1px #ffffff2e,inset 0 1px 0 #ffffff1f}
 .mute .verse{display:none}.on-air{display:grid;color:var(--go)}.on-air svg,.slot .on-air svg{color:var(--go)}.side #compact .n+.ring{display:none}
+#compact .soft{color:var(--ink2)}
+/* Linking an email, step by step */
+.msteps{list-style:none;counter-reset:s;margin:0;padding:0;display:grid;gap:6px;width:100%}.msteps li{counter-increment:s;display:flex;align-items:center;gap:12px;min-height:46px;padding:7px 8px 7px 12px;border-radius:14px;background:var(--well)}.msteps li::before{content:counter(s);flex:none;width:20px;height:20px;border-radius:50%;background:var(--fill);display:grid;place-items:center;font-size:11px;font-weight:600}.msteps .what{flex:1;min-width:0}.msteps .line{width:190px;flex:none}
+.side .msteps li{flex-wrap:wrap}.side .msteps .line{width:auto;flex:1}
+.m-c{flex-wrap:nowrap;overflow:hidden}.m-c .chip{flex:0 1 auto;min-width:0;display:block;line-height:26px;white-space:nowrap}
+.m-c .chip{display:flex;align-items:center;gap:4px}.no-x{display:grid;place-items:center;width:15px;height:15px;margin-right:-5px;border-radius:50%;flex:none;opacity:0;transition:opacity .15s}.no-x svg{width:8px;height:8px}.chip:hover .no-x{opacity:.7}.no-x:hover{opacity:1!important;background:#ffffff26}
+/* The one button for your favourite music */
+.fav{display:flex;align-items:center;gap:6px;margin-top:10px;flex-wrap:wrap}.fav .btn{display:inline-flex;align-items:center;gap:8px;max-width:min(300px,82%);height:32px;border-radius:16px;padding:0 15px 0 12px}.fav .btn svg{width:12px;height:12px;flex:none}.fav .btn.wait{opacity:.6}.fav .hint{flex-basis:100%;margin:0}
+.favhead{display:flex;align-items:center;gap:10px;margin-bottom:8px}.favs{max-height:196px;overflow-y:auto}.favs .row small{max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-c .chip{position:relative}.no-x{position:absolute;right:6px;top:5.5px;margin:0;background:#1d3350}

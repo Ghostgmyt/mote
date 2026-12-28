@@ -1,6 +1,6 @@
 // Everything the island shows that comes from the computer: music, copies, the day, the shelf, undo, alerts and sending.
 import { app, clipboard, dialog, nativeImage, powerMonitor, safeStorage, shell, systemPreferences } from 'electron';
-import * as acts from './acts.js';
+import * as acts from './acts.js'; import * as music from './music.js';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import { isMac, isWin, homeDir, Friendly, run } from './util.js';
 import * as host from './host.js'; import * as clips from './clips.js'; import * as day from './day.js'; import * as share from './share.js'; import * as lyrics from './lyrics.js'; import * as agents from './agents.js'; import * as sky from './sky.js'; import crypto from 'node:crypto';
@@ -34,7 +34,7 @@ function heard(m) {
       if (m.art) try { const im = nativeImage.createFromBuffer(Buffer.from(m.art, 'base64')), z = im.getSize(); if (!im.isEmpty()) { const k = Math.min(z.width, z.height), sq = im.crop({ x: Math.round((z.width - k) / 2), y: Math.round((z.height - k) / 2), width: k, height: k }); s.art = sq.resize({ width: Math.min(k, 240), quality: 'best' }).toDataURL(); s.tint = tint(sq); s.glow = glow(sq); } } catch (e) { console.error('cover', e.message); }
       delete s.t; const id = m.app; s.icon = same ? song.icon : null; song = s; say('media', s); song.fresh = false; if (!s.icon) host.appIcon(id).then((i) => { if (i && song === s) { s.icon = i; say('media', s); } }); return;
     }
-    case 'clip': if (waiting && !m.secret) seek(); if (!prefs.clips) return; if (m.secret) return; clips.take().then((c) => c && say('clips')).catch((e) => console.error('clips', e.message)); return;
+    case 'clip': if (waiting && !m.secret) seek(); if (!prefs.clips) return; if (m.secret) return; clips.take(describe).then((c) => c && say('clips')).catch((e) => console.error('clips', e.message)); return;
     case 'closed': { if (/(electron|mote|setup|install|unins|update)[^\\/]*$/i.test(m.exe)) return; closed = [{ ...m, at: Date.now() }, ...closed.filter((c) => c.exe !== m.exe)].slice(0, 8); return say('undo'); }
     case 'cover': cover = m.level; grip = !!m.grip; say('grip', grip); if (cover === 2) busy(); onBar(); return say('cover', m.level);
     case 'front': front = m.app ?? ''; say('front', front); return onBar();
@@ -111,11 +111,12 @@ export const calls = {
   weather: () => sky.sky({ __proto__: null, ...prefs, region: region() }, (c) => { if (c) prefs.city = c; savePrefs(); }), cities: (n) => sky.cities(n).catch(() => null),
   'use-city': (c) => { if (!c || !Number.isFinite(+c.lat) || !Number.isFinite(+c.lon)) return false; prefs.city = { name: String(c.name).slice(0, 60), lat: +c.lat, lon: +c.lon, country: String(c.country ?? '').slice(0, 2) }; prefs.weather = true; savePrefs(); sky.forget(); say('settings'); return true; },
   'find-me': async () => { if (!isWin) return { error: 'Type your city instead.' }; try { const r = JSON.parse(await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, 'host', 'where.ps1')])); if (r.no) return { error: 'Windows is not sharing your location. Turn it on under Privacy, Location, or type your city.' }; prefs.city = { name: 'My location', lat: r.lat, lon: r.lon, country: /^[A-Z]{2}$/.test(r.country) ? r.country : '' }; savePrefs(); sky.forget(); say('settings'); return { ok: true }; } catch { return { error: 'Your place could not be found. Type your city instead.' }; } }, 'set-city': async (n) => { try { const c = await sky.findCity(n); if (!c) return { error: 'No city by that name. Check the spelling.' }; prefs.city = c; prefs.weather = true; savePrefs(); sky.forget(); say('settings'); return { ok: true, name: c.name }; } catch { return { error: 'That needs the internet for a moment. Try again.' }; } },
+  'fav-now': () => music.now(), 'fav-lists': () => music.lists(), 'fav-choose': (f) => music.choose(f), 'fav-play': () => music.play().catch((e) => { console.error('music', e.message); return { error: e instanceof Friendly ? e.message : 'That did not work. Open your music app and try once more.' }; }),
   player: async () => { const a = await player(); return a && { name: a.name, icon: await host.appIcon(a.id) }; }, 'open-player': async () => { const a = await player(); if (a) host.openApp(a.id); return !!a; },
   join: (u) => { const j = day.joinOf(String(u)); if (j) shell.openExternal(j); return !!j; },
   shelf, 'shelf-add': (f) => { keep(f.map(String).filter((x) => fs.existsSync(x))); return shelf(); }, 'shelf-drop': (f) => { prefs.shelf = f ? prefs.shelf.filter((x) => x !== f) : []; savePrefs(); return shelf(); },
   'clip-list': (q) => clips.find(String(q ?? '')), 'clip-pin': (id) => { clips.pin(id); return clips.find(); }, 'clip-forget': (id) => { clips.forget(id); return clips.find(); },
-  'clip-copy': (id) => clips.putBack(id), 'clip-use': (id) => { const c = clips.get(id); return c ? (c.pic ? { files: [c.pic], label: 'Copied picture' } : c.kind === 'link' ? { url: c.text.trim() } : { text: c.text }) : null; },
+  'clip-copy': (id) => clips.putBack(id), 'clip-use': (id) => { const c = clips.get(id); return c ? (c.files ? { files: c.files.filter((f) => fs.existsSync(f)) } : c.pic ? { files: [c.pic], label: 'Copied picture' } : c.kind === 'link' ? { url: c.text.trim() } : { text: c.text }) : null; },
   'undo-list': async () => { if (isMac) watchMoves(places()); return undoList(); }, 'undo-do': undo,
   settings, set: async ({ k, v }) => { const before = prefs.alerts; if (!Object.hasOwn(SET, k)) return settings(); SET[k](v); if (k === 'receive' && v && !share.goodCode(prefs.code ?? '')) prefs.code = share.newCode(); savePrefs(); if (k === 'alerts' && (before === 'off') !== (prefs.alerts === 'off')) { access = null; setAlerts(prefs.alerts === 'off' ? 'off' : 'on'); } if (k === 'receive' || k === 'code') await listen(); if (k === 'ownCalendar') { day.forgetDay(); dayTick(); } if (k === 'clips' && !v) clips.forget(); if (k === 'claude') { try { if (v) { prefs.claudeKey ??= crypto.randomBytes(18).toString('base64url'); if (!(await agents.serve(prefs.claudeKey, (m) => say('claude', m)))) throw new Friendly('Another copy of Mote is already connected.'); agents.link(prefs.claudeKey); } else { agents.stop(); agents.unlink(); } } catch (e) { prefs.claude = !v; if (v) agents.stop(); say('settings'); savePrefs(); return { ...settings(), error: e instanceof Friendly ? e.message : 'Claude Code could not be connected.' }; } savePrefs(); } say('settings'); return settings(); },
   'claude-list': () => agents.list(), 'claude-answer': ({ id, yes }) => agents.answer(String(id), yes === true ? true : yes === false ? false : null),
@@ -127,11 +128,11 @@ export const calls = {
 };
 const places = () => ['desktop', 'downloads', 'documents'].map((p) => app.getPath(p));
 export function begin(o) {
-  ({ say, prefs, savePrefs, describe } = o); busy = o.busy ?? busy; onBar = o.bar ?? onBar; if (o.quiet) return; if (prefs.clips) clips.load();
+  ({ say, prefs, savePrefs, describe } = o); music.begin({ prefs, save: savePrefs, song: () => song, open: async () => { const l = await host.installedApps().catch(() => []), a = l.find((x) => /^spotify$/i.test(x.name)); if (!a) return false; host.openApp(a.id); return true; } }); busy = o.busy ?? busy; onBar = o.bar ?? onBar; if (o.quiet) return; if (prefs.clips) clips.load();
   startWatch(heard, prefs.alerts === 'off' ? 'off' : 'on'); if (isWin) watchMoves(places()); listen(); if (prefs.claude && prefs.claudeKey) agents.serve(prefs.claudeKey, (m) => { say('claude', m); acts.push(); });
   acts.begin({ tell: (l) => say('acts', l), on: () => prefs.acts !== false, claude: () => (prefs.claude ? agents.list() : []), limit: () => (prefs.claude ? agents.limit() : null), done: (d) => say('loaded', d), back: () => say('claude-back'), dir: isWin ? app.getPath('downloads') : null });   // on a Mac, looking into Downloads would bring up a question nobody expects
   powerMonitor.on('on-ac', () => say('power', true)); powerMonitor.on('on-battery', () => say('power', false));
-  dayTick(); dayT = setInterval(dayTick, 30000); powerMonitor.on('resume', () => { day.forgetDay(); dayTick(); });
+  setInterval(() => music.heard(song), 5000).unref?.(); dayTick(); dayT = setInterval(dayTick, 30000); powerMonitor.on('resume', () => { day.forgetDay(); dayTick(); });
 }
 export const testHeard = heard;
 export function end() { agents.stop(); clearInterval(dayT); stopWatch(); stopMoves(); share.stopPhone(); share.stopReceive(); clips.save(true); }

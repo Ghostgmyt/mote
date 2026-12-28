@@ -9,27 +9,32 @@ const open = async (acc) => { const { createTransport } = await import('nodemail
 /** Links an address with an app password: one made for Mote alone, which can be taken back at any time. Tried out before it is kept, and kept locked with the computer's own sign-in. */
 export async function link({ address, pass, test }) {
   address = String(address ?? '').trim(); pass = String(pass ?? '').replace(/\s/g, ''); if (!good(address)) return { error: 'That does not look like an email address.' }; if (/@(outlook|hotmail|live|msn)\./i.test(address)) return { error: 'Microsoft no longer lets small apps send with a password. Email still opens in Outlook, filled in and ready.' };
-  const k = kind(address); if (!k && !test) return { error: 'Mote does not know this mail service yet. Email still opens in your mail app, filled in and ready.' }; if (pass.length < 8) return { error: 'Paste the app password from the page that opened.' }; if (!safeStorage.isEncryptionAvailable()) return { error: 'This computer cannot keep passwords locked, so Mote will not store one.' };
+  const k = kind(address); if (!k && !test) return { error: 'Mote does not know this mail service yet. Email still opens in your mail app, filled in and ready.' }; if (pass.length < 8) return { error: 'Paste the code from the page that opened.' }; if (!safeStorage.isEncryptionAvailable()) return { error: 'This computer cannot keep passwords locked, so Mote will not store one.' };
   const acc = { address, name: k?.[1] ?? 'Email', host: k?.[2], port: k?.[3], lock: safeStorage.encryptString(pass).toString('base64'), ...(test ? { test } : {}) }; let t;
-  try { t = await open(acc); await t.verify(); } catch (e) { if (e instanceof Friendly) return { error: e.message }; console.error('mail', e.code); return { error: e.code === 'EAUTH' ? `${acc.name} did not accept that. It has to be an app password, not your normal one.` : `${acc.name} could not be reached. Check your internet and try again.` }; } finally { t?.close(); }
+  try { t = await open(acc); await t.verify(); } catch (e) { if (e instanceof Friendly) return { error: e.message }; console.error('mail', e.code); return { error: e.code === 'EAUTH' ? `${acc.name} did not accept that code. It is the one from step 2, not your normal password.` : `${acc.name} could not be reached. Check your internet and try again.` }; } finally { t?.close(); }
   prefs.mail = acc; save(); return { ok: true, name: acc.name, address };
 }
 export const unlink = () => { delete prefs.mail; save(); return true; };
+/** Takes one remembered address off the lists. */
+export function forget(a) { prefs.mails = (prefs.mails ?? []).filter((x) => x !== a); prefs.mailFroms = (prefs.mailFroms ?? []).filter((x) => x !== a); if (prefs.mailFrom === a) prefs.mailFrom = prefs.mailFroms[0] ?? ''; save(); return true; }
 export const helpPage = (a) => kind(String(a ?? ''))?.[4] ?? null;
 let classic = null;
 /** The ways to send on this computer, best first. */
 export async function ways() {
   const o = []; if (prefs.mail) o.push({ id: 'direct', title: prefs.mail.name, sub: prefs.mail.address });
   if (isWin) { classic ??= await run('reg', ['query', 'HKCU\\Software\\Microsoft\\Office\\16.0\\Outlook\\Profiles'], { signal: null }).then((t) => /Profiles\\./i.test(t), () => false); if (classic) o.push({ id: 'outlook', title: 'Outlook' }); } if (isMac) o.push({ id: 'mac', title: 'Mail' });
-  o.push({ id: 'gmail', title: 'Gmail' }, { id: 'app', title: 'My mail app' }); return { ways: o, recent: prefs.mails ?? [], linked: prefs.mail ? { address: prefs.mail.address, name: prefs.mail.name } : null };
+  o.push({ id: 'gmail', title: 'Gmail' }, { id: 'app', title: 'My mail app' }); return { from: prefs.mail?.address ?? prefs.mailFrom ?? '', mine: [...new Set([prefs.mail?.address, prefs.mailFrom, ...(prefs.mailFroms ?? [])].filter(Boolean))], ways: o, recent: prefs.mails ?? [], linked: prefs.mail ? { address: prefs.mail.address, name: prefs.mail.name } : null };
 }
 const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, '\\n');
-export async function send({ way, to, subject = '', text = '', files = [] }, c = {}) {
+/** Each mail service has a page that opens with an email already filled in. */
+const WEB = { gmail: (o, q) => `https://mail.google.com/mail/?${q({ authuser: o.from, view: 'cm', fs: '1', to: o.to, su: o.subject, body: o.body })}`, hotmail: (o, q) => `https://outlook.live.com/mail/0/deeplink/compose?${q({ to: o.to, subject: o.subject, body: o.body })}`, yahoo: (o, q) => `https://compose.mail.yahoo.com/?${q({ to: o.to, subject: o.subject, body: o.body })}` }, NAME = { gmail: 'Gmail', hotmail: 'Outlook', yahoo: 'Yahoo Mail' };
+export async function send({ way, from = '', to, subject = '', text = '', files = [] }, c = {}) {
   const who = list(to), off = who.find((a) => !good(a)); if (off) throw new Friendly(`${off} is not an email address.`); files = files.filter((f) => fs.existsSync(f)); if (files.some((f) => fs.statSync(f).isDirectory())) throw new Friendly('Pack the folder into a zip first, then email that.');
+  from = String(from).trim(); if (from && !good(from)) throw new Friendly('Check your own address, in From.'); if (from) { prefs.mailFrom = from; prefs.mailFroms = [...new Set([from, ...(prefs.mailFroms ?? [])])].slice(0, 6); save(); }
   subject = String(subject).replace(/[\r\n]+/g, ' ').slice(0, 300); if (!subject && files.length) subject = files.length > 1 ? `${files.length} files` : path.basename(files[0]); const keep = () => { if (who.length) { prefs.mails = [...new Set([...who, ...(prefs.mails ?? [])])].slice(0, 12); save(); } };
   if (way === 'direct') {
     if (!who.length) throw new Friendly('Who should it go to?'); if (!prefs.mail) throw new Friendly('Link your email in Settings first.'); if (files.reduce((a, f) => a + fs.statSync(f).size, 0) > 18e6) throw new Friendly('Email only takes about 18 MB. Make the file smaller first, or send a link.');
-    const t = await open(prefs.mail); c.signal?.addEventListener('abort', () => t.close(), { once: true }); try { await t.sendMail({ from: prefs.mail.address, to: who, subject, text, attachments: files.map((f) => ({ filename: path.basename(f), path: f })) }); } catch (e) { console.error('mail', e.code); throw new Friendly(e.code === 'EAUTH' ? `${prefs.mail.name} no longer accepts the app password. Link your email again in Settings.` : e.code === 'EENVELOPE' ? 'That address was refused. Check it and try again.' : 'It was not sent. Check your internet and try again.'); } finally { t.close(); }
+    const t = await open(prefs.mail); c.signal?.addEventListener('abort', () => t.close(), { once: true }); try { await t.sendMail({ from: prefs.mail.address, to: who, subject, text, attachments: files.map((f) => ({ filename: path.basename(f), path: f })) }); } catch (e) { console.error('mail', e.code); throw new Friendly(e.code === 'EAUTH' ? `${prefs.mail.name} no longer accepts the code. Link your email again in Settings.` : e.code === 'EENVELOPE' ? 'That address was refused. Check it and try again.' : 'It was not sent. Check your internet and try again.'); } finally { t.close(); }
     keep(); return { sent: true, note: `Sent to ${who.length > 1 ? `${who.length} people` : who[0]}.` };
   }
   keep();
@@ -37,6 +42,6 @@ export async function send({ way, to, subject = '', text = '', files = [] }, c =
   if (way === 'mac') { await host.osa(`${files.map((f, i) => `set f${i} to (POSIX file "${esc(f)}") as alias`).join('\n')}\ntell application "Mail"\nset m to make new outgoing message with properties {subject:"${esc(subject)}", content:"${esc(text)}\\n\\n", visible:true}\ntell m\n${who.map((a) => `make new to recipient at end of to recipients with properties {address:"${esc(a)}"}`).join('\n')}\n${files.map((_, i) => `tell content to make new attachment with properties {file name:f${i}} at after the last paragraph`).join('\n')}\nend tell\nactivate\nend tell`); return { note: 'Ready in Mail. Press Send there.' }; }
   if (files.length) await host.copyFiles(files);
   const q = (o) => Object.entries(o).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&'), body = text.slice(0, 1600);
-  await shell.openExternal(way === 'gmail' ? `https://mail.google.com/mail/?${q({ view: 'cm', fs: '1', to: who.join(','), su: subject, body })}` : `mailto:${who.map(encodeURIComponent).join(',')}?${q({ subject, body })}`);
-  return { note: files.length ? 'Ready. Paste to attach your file, then press Send.' : 'Ready. Press Send there.' };
+  await shell.openExternal(WEB[way] ? WEB[way]({ from, to: who.join(','), subject, body }, q) : `mailto:${who.map(encodeURIComponent).join(',')}?${q({ subject, body })}`);
+  return { note: files.length ? `Ready in ${NAME[way] ?? 'your mail app'}. Paste to attach your file, then press Send.` : `Ready in ${NAME[way] ?? 'your mail app'}. Press Send there.` };
 }

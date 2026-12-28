@@ -57,11 +57,11 @@ function settleBar(at) {
   if (barWin && !barWin.isDestroyed()) { const b = barWin.getBounds(); if (Math.abs(b.x - at.x) > 1 || Math.abs(b.y - at.y) > 1 || Math.abs(b.width - at.width) > 2 || Math.abs(b.height - at.height) > 4) barWin.setBounds(at); }
   if (win && !win.isDestroyed() && prefs.home === 'top' && Math.abs(win.getBounds().y - home().bounds.y) > 1) place();
 }
-let barWin = null, told = 0; function bar() {
+let barWin = null, told = 0, barT = null, hiddenByHand = false; function bar() {
   const down = strip ? roomHeight() : 0; if (down !== told) { told = down; say('room', down); }
   if (!strip && !(TEST && process.env.MOTE_BAR)) { barWin?.destroy(); barWin = null; return; } const b = home().bounds, h = roomHeight(), at = { x: b.x, y: b.y, width: b.width, height: h + 11 }, tell = () => { if (barWin && !barWin.isDestroyed()) barWin.webContents.send('bar', { app: isle.state().front, h }); };
   if (!barWin || barWin.isDestroyed()) { const w = barWin = new BrowserWindow({ ...at, show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, thickFrame: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: false, alwaysOnTop: true, title: 'Mote bar', webPreferences: { preload: view('preload.cjs'), sandbox: true, contextIsolation: true, spellcheck: false } }); w.setIgnoreMouseEvents(true); w.setAlwaysOnTop(true, 'pop-up-menu'); w.webContents.on('will-navigate', (e) => e.preventDefault()); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.loadFile(view('bar.html')); w.webContents.once('did-finish-load', () => { w.ready = true; bar(); }); return; }
-  if (!barWin.ready) return; settleBar(at); for (const ms of [250, 900, 2500]) setTimeout(() => settleBar(at), ms); tell(); if (isle.state().cover === 2) { if (barWin.isVisible()) barWin.hide(); } else if (!barWin.isVisible() && win?.isVisible()) { barWin.showInactive(); barWin.setAlwaysOnTop(true, 'pop-up-menu'); win.moveTop(); }
+  if (!barWin.ready) return; settleBar(at); for (const ms of [250, 900, 2500]) setTimeout(() => settleBar(at), ms); tell(); if (isle.state().cover === 2) { if (barWin.isVisible()) barWin.hide(); } else if (!barWin.isVisible() && win?.isVisible()) { barWin.showInactive(); barWin.setAlwaysOnTop(true, 'pop-up-menu'); win.moveTop(); } else if (!barWin.isVisible() && !hiddenByHand) { clearTimeout(barT); barT = setTimeout(bar, 400); }   // Mote's own window was not there yet: try again in a moment
 }
 function createWindow() {
   // acceptFirstMouse: a Mac throws away the first click on any window that is not in front, and Mote never is, so without this nothing on it could be pressed.
@@ -349,7 +349,7 @@ handle('move-end', (y) => {
 handle('describe', async (f) => (await Promise.all(f.slice(0, 200).map(describe))).filter(Boolean));
 handle('suggest', suggest); handle('run', runAction); handle('tool', (a) => useTool(a).catch((e) => ({ error: plain(e) })));
 handle('brains', () => ['claude', 'chatgpt'].filter((w) => agents.find(w)));
-handle('mail-ways', () => mail.ways()); handle('mail-link', (a) => (a?.help ? (mail.helpPage(a.address) ? (shell.openExternal(mail.helpPage(a.address)), true) : false) : mail.link({ address: a?.address, pass: a?.pass }))); handle('mail-unlink', () => mail.unlink());
+handle('mail-ways', () => mail.ways()); handle('mail-link', (a) => (a?.help ? (mail.helpPage(a.address) ? (shell.openExternal(mail.helpPage(a.address)), true) : false) : mail.link({ address: a?.address, pass: a?.pass }))); handle('mail-unlink', () => mail.unlink()); handle('mail-forget', (a) => mail.forget(String(a ?? '')));
 handle('pick', pick); handle('warm', (n) => { ai.warm(+n || 0); return true; });
 on('stop', (job) => jobs.get(job)?.abort());
 on('reveal', (f) => { if (fs.existsSync(f)) shell.showItemInFolder(f); });
@@ -401,7 +401,7 @@ function trayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Mote', ...(openKey ? { accelerator: openKey, registerAccelerator: false } : {}), click: () => { win.showInactive(); say('toggle'); } }, { type: 'separator' },
     { label: 'Live at the top of the screen', type: 'radio', checked: prefs.home === 'top', click: () => { isle.calls.set({ k: 'home', v: 'top' }); place(); } }, { label: 'Live on the side', type: 'radio', checked: prefs.home !== 'top', click: () => { isle.calls.set({ k: 'home', v: 'side' }); place(); } }, { type: 'separator' },
-    { label: 'Hide for an hour', click: () => { win.hide(); barWin?.hide(); setTimeout(() => { win?.showInactive(); bar(); }, 36e5); } }, { label: 'Show Mote', click: () => { win.showInactive(); bar(); } },
+    { label: 'Hide for an hour', click: () => { hiddenByHand = true; win.hide(); barWin?.hide(); setTimeout(() => { hiddenByHand = false; win?.showInactive(); bar(); }, 36e5); } }, { label: 'Show Mote', click: () => { hiddenByHand = false; win.showInactive(); bar(); } },
     ...(app.isPackaged || process.env.MOTE_APP ? [{ label: isMac ? 'Open at login' : 'Start with Windows', type: 'checkbox', checked: login, click: (i) => { app.setLoginItemSettings({ openAtLogin: i.checked }); } }] : []),
     { type: 'separator' }, { label: 'Quit Mote', role: 'quit' },
   ]));

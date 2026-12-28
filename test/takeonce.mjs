@@ -1,0 +1,2 @@
+// Reads what is copied right now, once, and says only what kind it is. MOTE_TEST=takeonce MOTE_CALM=1
+export default async ({ app, describe }) => { const c = await import('../src/main/clips.js'), t0 = Date.now(), r = await c.take(describe).catch((e) => ({ kind: `failed: ${e.message}` })); console.log(`NOW ${r?.kind ?? 'nothing Mote keeps'}${r?.files ? `, ${r.files.length} file(s), picture ${!!r.thumb}` : ''}, ${Date.now() - t0} ms`); c.forget(); app.exit(0); };

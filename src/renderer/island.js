@@ -87,19 +87,20 @@ export const setTall = (t) => { tall = t; if (mode === 'open') { move('open'); }
 
 let faces = '', extra = '', secT = null;
 const art = (src) => Object.assign(el('img'), { src, alt: '' }), span = (ms) => { const m = Math.max(1, Math.ceil(ms / 6e4)), h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? `${d}d ${h % 24}h` : h ? `${h}h ${m % 60}m` : `${m}m`; }, weight = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : n < 1e9 ? `${Math.round(n / 1e6)} MB` : `${(n / 1e9).toFixed(1)} GB`);
+const when = (t) => { const d = new Date(t); return t - Date.now() > 20 * 36e5 ? d.toLocaleDateString([], { weekday: 'long' }) : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
 /** What one of them looks like: on the left, on the right, and alone in the little circle. */
 const LOOK = {
   rec: () => [el('i', 'rec'), el('span', 'n'), el('i', 'rec')], job: () => [svg('sparkles'), ring(0.05, '#fff'), ring(0.05, '#fff')], timer: () => [ring(1), el('span', 'n'), ring(1)],
   event: () => [svg('calendar'), el('span', 'n'), svg('calendar')], call: () => { const c = () => { const i = el('i', 'on-air'); i.append(svg('mic')); return i; }; return [c(), el('span', 'n'), c()]; },
   song: () => { const v = wave(), c = () => (live.song.art ? art(live.song.art) : svg('music')); v.style.setProperty('--tint', live.song.tint); return [c(), v, c()]; },
-  claude: () => [svg('bot'), el('span', 'n'), ring(0.02, '#fff'), ring(0.02, '#fff')], limit: () => [svg('bot'), el('span', 'n'), ring(1, 'var(--bad)'), ring(1, 'var(--bad)')], download: () => [svg('file-down'), el('span', 'n'), svg('file-down')],
+  claude: () => [svg('bot'), el('span', 'n soft'), svg('bot')], limit: () => [svg('bot'), el('span', 'n'), ring(1, 'var(--bad)'), ring(1, 'var(--bad)')], download: () => [svg('file-down'), el('span', 'n'), svg('file-down')],
 };
 const sign = (a) => (a ? [a.id, a.app, a.id === 'song' && [live.song.song, !!live.song.art, live.song.tint]].join() : '');
 function drawCompact() {
   const all = acts(), [one, two] = all, [a, b] = $('compact').querySelectorAll('.slot'), key = `${sign(one)}|${live.at}`; body.classList.toggle('sung', one?.id === 'song'); $('compact').classList.toggle('mute', one?.id !== 'song'); compactW = one && !['song', 'job'].includes(one.id) ? Math.max(mine.w, Math.round(mine.h * 6.6)) : mine.w;   // it keeps its shape when a song starts, and only words need a little more
   if (key !== faces) { faces = key; a.replaceChildren(); b.replaceChildren(); if (one) { const p = LOOK[one.id](); a.append(p[0]); b.append(...p.slice(1, -1)); } else if (side()) a.append(svg('sparkles')); }
   if (two && sign(two) !== extra) { extra = sign(two); bub.replaceChildren(LOOK[two.id]().at(-1)); bub.dataset.id = two.id; if (pop.to) pop.kick(-3); } popped();
-  clearInterval(secT); secT = all.slice(0, 2).some((x) => ['call', 'claude', 'limit', 'event', 'download'].includes(x.id)) ? setInterval(tick, 1000) : null; tick();
+  clearInterval(secT); secT = all.slice(0, 2).some((x) => ['call', 'limit', 'event'].includes(x.id)) ? setInterval(tick, 1000) : null; tick();
 }
 /** The second activity pops out beside the island, the way it does on an iPhone, and slips back behind it when the island opens. */
 const bub = $('bub'), pop = sp(0, 0.42, 0.7, 0.004); const popped = () => pop.go(mode === 'compact' && !side() && acts().length > 1 ? 1 : 0);
@@ -118,7 +119,7 @@ export function sing(text) {
 export function tick() {
   const [one, two] = acts(), now = Date.now(), put = (a, box) => { if (!a) return; const n = box.querySelector('.n'), g = box.querySelector('.ring'), say = (x) => { if (n && n.textContent !== x) n.textContent = x; };
     if (a.id === 'rec') say(clock(now - live.recording)); else if (a.id === 'job') { if (g) setRing(g, live.job.p ?? 0.05); } else if (a.id === 'timer') { const left = live.timer.end - now; say(clock(left)); if (g) setRing(g, left / live.timer.total); }
-    else if (a.id === 'call') say(clock(now - a.since)); else if (a.id === 'claude') { say(clock(now - a.since)); if (g) setRing(g, (((now - a.since) / 1000) % 60) / 60); } else if (a.id === 'limit') { say(span(a.until - now)); if (g) setRing(g, (a.until - now) / (a.until - a.from)); } else if (a.id === 'event') say(a.start > now ? span(a.start - now) : 'Now'); else if (a.id === 'download') say(weight(a.size)); };
+    else if (a.id === 'call') say(clock(now - a.since)); else if (a.id === 'claude') say(a.doing); else if (a.id === 'limit') { say(`Back ${when(a.until)}`); if (g) setRing(g, (a.until - now) / (a.until - a.from)); } else if (a.id === 'event') say(a.start > now ? span(a.start - now) : 'Now'); else if (a.id === 'download') say(weight(a.size)); };
   put(one, $('compact')); if (two && bub.dataset.id === two.id) put(two, bub);
 }
 // The little bars. Ten gentle steps a second look the same as a hundred and forty, and cost almost nothing.

@@ -3,9 +3,9 @@
 const VS = `#version 300 es
 in vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`;
 const FS = `#version 300 es
-precision highp float;uniform sampler2D t;uniform vec4 box;uniform vec2 res,off,disp;uniform float rad,dpr,on,dark;out vec4 o;
+precision highp float;uniform sampler2D t;uniform vec4 box;uniform vec2 res,off,disp;uniform float rad,dpr,on,dark,lid;out vec4 o;
 float sd(vec2 q,vec2 b,float r){vec2 d=abs(q)-b+r;return min(max(d.x,d.y),0.)+pow(pow(max(d.x,0.),2.4)+pow(max(d.y,0.),2.4),1./2.4)-r;}
-vec3 tap(vec2 c,float l){return textureLod(t,clamp((off+c)/disp,vec2(.001),vec2(.999)),l).rgb;}
+vec3 tap(vec2 c,float l){c.y=max(c.y,lid);return textureLod(t,clamp((off+c)/disp,vec2(.001),vec2(.999)),l).rgb;}
 vec3 soft(vec2 c,float r,float l){vec3 s=tap(c,l)*2.;float a=.6;for(int i=0;i<10;i++){float k=sqrt((float(i)+.7)/10.);a+=2.39996;s+=tap(c+vec2(cos(a),sin(a))*r*k,l);}return s/12.;}
 void main(){
  vec2 c=vec2(gl_FragCoord.x,res.y-gl_FragCoord.y)/dpr,h=box.zw*.5,q=c-box.xy-h;float d=sd(q,h,rad);float a=clamp(.5-d*dpr,0.,1.);if(a<=0.){o=vec4(0.);return;}
@@ -16,6 +16,7 @@ void main(){
  float y=dot(g,vec3(.2126,.7152,.0722));g=max(mix(vec3(y),g,1.55),0.);
  vec3 far=(tap(box.xy+h*vec2(.5,1.),7.)+tap(box.xy+h*vec2(1.5,1.),7.)+tap(box.xy+h*vec2(1.,.6),7.))/3.;float lum=dot(far,vec3(.2126,.7152,.0722)),veil=mix(dark-.12,dark+.24,smoothstep(.12,.8,lum));   // the brighter the page behind, the deeper the glass, so white words stay readable
  g=mix(g,mix(vec3(.03,.032,.042),far*.16,.6),veil*(1.-.5*smoothstep(.5,1.,x)));
+ if(lid>0.){float dim=1.-smoothstep(.12,.5,lum),near=exp(-max(0.,c.y-lid+7.)/38.);g+=vec3(.92,.96,1.08)*(dim*(.062+.075*near)+.035*near);}   // under the black bar the glass keeps a frost of its own, or over a dark app the two would look like one
  vec2 L=normalize(vec2(-.55,-.83));float s=dot(n,L),low=dot(n,vec2(.35,.94)),rim=smoothstep(-1.5,-.3,d)*(1.-smoothstep(-.1,.6,d));
  g+=rim*smoothstep(-h.y*.9,h.y,q.y)*(.1+.3*pow(max(low,0.),3.)+.12*pow(abs(n.x),6.));g+=pow(x,4.)*(.13*max(low,0.)+.05*max(s,0.));g+=.05*exp(-pow((q.y+h.y-46.)/26.,2.))*.5;   // light gathers along the lower edge, as it does in a thick drop
  o=vec4(g,1.)*a*on;}`;
@@ -24,7 +25,7 @@ let gl, u = {}, frame = null, stream, off = [0, 0], disp = [1, 1], fresh = false
 function setup() {
   gl = cv.getContext('webgl2', { premultipliedAlpha: true, alpha: true, antialias: false, powerPreference: 'low-power' }); if (!gl) return false;
   const mk = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
-  const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, VS)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p); gl.useProgram(p); for (const n of ['box', 'res', 'off', 'disp', 'rad', 'dpr', 'on', 'dark']) u[n] = gl.getUniformLocation(p, n);
+  const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, VS)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p); gl.useProgram(p); for (const n of ['box', 'res', 'off', 'disp', 'rad', 'dpr', 'on', 'dark', 'lid']) u[n] = gl.getUniformLocation(p, n);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.bindAttribLocation(p, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(p, 'p'), 2, gl.FLOAT, false, 0, 0);
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return true;
 }
@@ -61,5 +62,5 @@ export function draw(x, y, w, h, r, part = 1, from = -99) {
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; gl.viewport(0, 0, W, H); }
   if (fresh && frame) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame); gl.generateMipmap(gl.TEXTURE_2D); painted = true; } fresh = false;
   gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST); const top = Math.max(y - 2, from); gl.scissor(Math.floor((x - 2) * d), Math.floor(H - (y + h + 2) * d), Math.ceil((w + 4) * d), Math.ceil((y + h + 2 - top) * d));
-  gl.uniform4f(u.box, x, y, w, h); gl.uniform2f(u.res, W, H); gl.uniform2f(u.off, ...off); gl.uniform2f(u.disp, ...disp); gl.uniform1f(u.rad, r); gl.uniform1f(u.dpr, d); gl.uniform1f(u.on, shown); gl.uniform1f(u.dark, 0.5); gl.drawArrays(gl.TRIANGLES, 0, 3); return shown;
+  gl.uniform4f(u.box, x, y, w, h); gl.uniform2f(u.res, W, H); gl.uniform2f(u.off, ...off); gl.uniform2f(u.disp, ...disp); gl.uniform1f(u.rad, r); gl.uniform1f(u.dpr, d); gl.uniform1f(u.on, shown); gl.uniform1f(u.dark, 0.5); gl.uniform1f(u.lid, from > 0 ? from + 7 : -1e4);   /* the black bar above is never part of what the glass shows, or its black would run down into it */ gl.drawArrays(gl.TRIANGLES, 0, 3); return shown;
 }

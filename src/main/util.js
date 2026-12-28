@@ -95,9 +95,9 @@ export function stamp(d = new Date()) {
 /** An error whose message is written for the person using the app. */
 export class Friendly extends Error {}
 
-export function run(cmd, args, { signal = task.getStore()?.signal, onOut, input, cwd } = {}) {
+export function run(cmd, args, { signal = task.getStore()?.signal, onOut, input, cwd, env } = {}) {
   return new Promise((res, rej) => {
-    const p = spawn(cmd, args, { windowsHide: true, cwd, ...(signal ? { signal } : {}) });   // null: this one must not be stopped from here
+    const p = spawn(cmd, args, { windowsHide: true, cwd, ...(env ? { env } : {}), ...(signal ? { signal } : {}) });   // null: this one must not be stopped from here
     let out = '', err = '';
     p.stdout.setEncoding('utf8').on('data', (d) => { out += d; onOut?.(d); });
     p.stderr.setEncoding('utf8').on('data', (d) => { err = (err + d).slice(-8000); onOut?.(d); });
