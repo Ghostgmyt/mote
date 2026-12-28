@@ -89,7 +89,7 @@ export async function clipFiles() {
 }
 export async function copyFiles(files) {
   if (isWin) await ask('copyfiles', { files });
-  else await osa(`ObjC.import('AppKit'); const p = $.NSPasteboard.generalPasteboard, a = $.NSMutableArray.alloc.init; for (const f of ${JSON.stringify(files)}) a.addObject($.NSURL.fileURLWithPath(f)); p.clearContents; if (!p.writeObjects(a)) throw new Error('not copied'); 'ok'`, 'JavaScript');
+  else await osa(`ObjC.import('AppKit'); const p = $.NSPasteboard.generalPasteboard, l = ${JSON.stringify(files)}.map((f) => { const i = $.NSPasteboardItem.alloc.init; i.setStringForType($.NSURL.fileURLWithPath(f).absoluteString, 'public.file-url'); return i; }); p.clearContents; if (!p.writeObjects($(l))) throw new Error('not copied'); 'ok'`, 'JavaScript');
   return true;
 }
 
