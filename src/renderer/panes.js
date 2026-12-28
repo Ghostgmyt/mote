@@ -92,6 +92,7 @@ async function settings(pane) {
   if (s.home === 'top') g.append(line('Look', s.look === 'glass' ? (s.mac && !s.screenOk ? 'Turn on Mote in the list that opened, then quit Mote and open it again.' : 'Bends what is behind it. It does not appear in screenshots or recordings.') : '', seg(s, 'look', [['black', 'Black'], ['glass', 'Liquid glass']])));
   g.append(line('Lyrics', 'Found on LRCLIB, a free library. Only the song name, artist and length are sent.', onoff(s, 'lyrics', 'Lyrics')));
   if (s.lyrics && s.home === 'top') g.append(line('Sing along in the small island', 'Shows each line as it is sung.', onoff(s, 'verse', 'Sing along in the small island')));
+  g.append(line('Live activities', s.mac ? 'Claude, timers, your next event and music stay in the small island while they last.' : 'Calls, downloads, Claude, timers, your next event and music stay in the small island while they last. Mote only sees which app uses the microphone, never the sound.', onoff(s, 'acts', 'Live activities')));
   g.append(line('Go away by itself', 'Leaves a moment after your pointer does. It waits while you type or read an answer.', onoff(s, 'leave', 'Go away by itself')));
   g.append(line('Weather', s.weather ? 'From Open-Meteo, a free service. Only the city is sent, never where you really are.' : '', onoff(s, 'weather', 'Weather')));
   if (s.weather) g.append(cityLine(s));

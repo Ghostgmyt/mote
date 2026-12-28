@@ -131,6 +131,27 @@ if ($Alerts -eq 'on') {
   } catch { Say @{ t = 'alerts'; access = 'Unavailable' } }
 }
 
+# Which app is using the microphone. Windows keeps this list itself, for Settings, Privacy. Nothing is ever listened to.
+$micKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'); $micSaid = ''
+$ownExe = ''; try { $ownExe = (Get-Process -Id $OwnPid).Path } catch {}
+function Get-Mic {
+  $best = $null
+  foreach ($p in '', 'NonPackaged') {
+    $k = if ($p) { $micKey.OpenSubKey($p) } else { $micKey }; if (-not $k) { continue }
+    foreach ($name in $k.GetSubKeyNames()) {
+      if ($name -eq 'NonPackaged') { continue }; $s = $k.OpenSubKey($name); if (-not $s) { continue }; $a = $s.GetValue('LastUsedTimeStart'); $z = $s.GetValue('LastUsedTimeStop'); $s.Close()
+      if ($null -eq $z -or $z -ne 0 -or -not $a) { continue }; $exe = if ($p) { $name -replace '#', '\' } else { '' }; if ($exe -and $exe -eq $ownExe) { continue }
+      # An app that crashed stays on the list for ever, so it also has to be running.
+      if ($exe) { if (-not @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue).Count) { continue } } else { $fam = ($name -split '_')[0]; if (-not @(Get-Process | Where-Object { $_.Path -like "*\WindowsApps\$($fam)_*" }).Count) { continue } }
+      if (-not $best -or $a -gt $best.a) { $best = @{ a = $a; exe = $exe; name = $name } }
+    }
+  }
+  $key = if ($best) { "$($best.name)|$($best.a)" } else { '' }; if ($key -eq $script:micSaid) { return }; $script:micSaid = $key
+  if (-not $best) { Say @{ t = 'mic'; app = $null }; return }
+  $nm = ''; if ($best.exe) { try { $nm = [Diagnostics.FileVersionInfo]::GetVersionInfo($best.exe).FileDescription } catch {}; if (-not $nm) { $nm = [IO.Path]::GetFileNameWithoutExtension($best.exe) } } else { $nm = (($best.name -split '_')[0] -split '\.')[-1] -creplace '(?<=[a-z])(?=[A-Z])', ' ' }
+  Say @{ t = 'mic'; app = $nm; since = [DateTimeOffset]::FromFileTime($best.a).ToUnixTimeMilliseconds() }
+}
+
 [V]::WatchDrag(); $front = $null
 $clip = [V]::GetClipboardSequenceNumber(); $cover = -1; $apps = $null; $gone = @{}; $n = 0
 Say @{ t = 'ready' }
@@ -142,6 +163,7 @@ while ($true) {
   try { $w = [V]::Front([uint32]$OwnPid); if ($w -ne $front) { $front = $w; Say @{ t = 'front'; app = $w } } } catch {}
   if ($cover -ne 2 -or $n % 3 -eq 0) { try { Get-Song } catch {} }   # quickly, so a pause made elsewhere shows at once; slower while a game is on
   if ($nl -and $n % 5 -eq 0) { try { Get-Alerts } catch {} }
+  if ($micKey -and $n % 9 -eq 0) { try { Get-Mic } catch {} }
   if ($n % 4 -eq 0) {
     try {
       $now = [V]::Apps([uint32]$OwnPid)

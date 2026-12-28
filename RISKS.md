@@ -171,3 +171,8 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 9 | With the bar on, the opened island sits on top of the bar | It opens from under the bar, also messages and the drop places, and the time and battery are not shown twice. This was a real bug | Tested on every tab |
 | 10 | On the black bar the small island can't be seen | It wears a fine line that lets go as it opens; with a song it takes a hint of its colour | Tested, and drawn in black and glass |
 | 11 | Updates fail because GitHub sends you on to another address for the file | The update test now goes through the same kind of redirect | Tested |
+| 12 | An app that crashed stays marked as using the microphone, so a call never ends | It also has to be running | Tested on a pretend list |
+| 13 | A task in Claude that was stopped shows for ever | It goes away after twelve quiet minutes | Tested |
+| 14 | The limit shows although Claude works again | The last answer decides, and the time Claude itself wrote down | Tested |
+| 15 | A download that was cancelled is announced | Only a new finished file is | Tested |
+| 16 | The circle can't be pressed, or presses go through to the window behind | It has its own place in the list of what Mote takes presses for | Tested |

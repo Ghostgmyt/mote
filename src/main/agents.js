@@ -30,17 +30,17 @@ export function step(name, i = {}) {
 }
 /** What exactly would run, in full: the person has to see all of it before they say yes. */
 export const exact = (name, i = {}) => (i.command ?? (i.file_path ? `${i.file_path}${i.new_string != null ? `\n\n${i.new_string}` : i.content != null ? `\n\n${i.content}` : ''}` : i.url ?? JSON.stringify(i, null, 2)));
-const show = () => [...sessions.values()].filter((s) => Date.now() - s.at < 6 * 36e5).sort((a, b) => b.at - a.at).slice(0, 6).map(({ id, name, state, step: st, last, at, tool, what }) => ({ id, name, state, step: st, last, at, tool, what }));
+const show = () => [...sessions.values()].filter((s) => Date.now() - s.at < 6 * 36e5).sort((a, b) => b.at - a.at).slice(0, 6).map(({ id, name, state, step: st, last, at, tool, what, since }) => ({ id, name, state, step: st, last, at, tool, what, since }));
 export const list = show;
 const push = (event) => tell({ list: show(), event });
 function heard(m, res) {
   const id = String(m.session_id ?? '?').slice(0, 80), s = sessions.get(id) ?? { id, name: base(m.cwd) || 'Claude Code', state: 'working', step: 'Starting', at: Date.now() }; if (m.hook_event_name !== 'SessionEnd') sessions.set(id, s); s.at = Date.now(); const done = () => { res.writeHead(200); res.end(); };
   switch (m.hook_event_name) {
-    case 'UserPromptSubmit': Object.assign(s, { state: 'working', step: short(m.prompt) || 'Thinking', last: null }); done(); return push();
-    case 'PreToolUse': if (s.state !== 'asking') Object.assign(s, { state: 'working', step: step(m.tool_name, m.tool_input) }); done(); return push();
+    case 'UserPromptSubmit': Object.assign(s, { state: 'working', step: short(m.prompt) || 'Thinking', last: null, since: Date.now() }); done(); return push();
+    case 'PreToolUse': if (s.state !== 'asking') Object.assign(s, { state: 'working', step: step(m.tool_name, m.tool_input), since: s.since ?? Date.now() }); done(); return push();
     case 'PostToolUse': if (s.state === 'asking' && !asking.has(id)) s.state = 'working'; done(); return push();
     case 'Notification': done(); return;
-    case 'Stop': answer(id, null); Object.assign(s, { state: 'done', step: 'Finished', last: short(unmark(m.last_assistant_message), 600) }); done(); return push({ kind: 'done', id, name: s.name, text: short(unmark(m.last_assistant_message), 200) });
+    case 'Stop': answer(id, null); Object.assign(s, { state: 'done', since: null, step: 'Finished', last: short(unmark(m.last_assistant_message), 600) }); done(); return push({ kind: 'done', id, name: s.name, text: short(unmark(m.last_assistant_message), 200) });
     case 'SessionEnd': answer(id, null); sessions.delete(id); done(); return push();
     case 'PermissionRequest': {
       answer(id, null); const what = String(exact(m.tool_name, m.tool_input)).slice(0, 20000); Object.assign(s, { state: 'asking', tool: m.tool_name, what, step: step(m.tool_name, m.tool_input) });
@@ -50,6 +50,19 @@ function heard(m, res) {
     default: return done();
   }
 }
+/** When the limit is reached, Claude Code writes down until when, in its own notes on this computer. How much of it is used is never written there, so Mote does not know that. */
+const SPAN = { five_hour: 5 * 36e5 }; let limited = null, lookedAt = 0; const noted = new Map();
+export function readLimit(text, now = Date.now()) {
+  let l = null; for (const line of text.split('\n')) { if (!/"quotaLimits"|"type":"assistant"/.test(line)) continue; try { const j = JSON.parse(line), q = j.quotaLimits; if (q?.status === 'rejected' && q.resetsAt > 0 && !q.isUsingOverage) l = { until: q.resetsAt * 1000, from: q.resetsAt * 1000 - (SPAN[q.rateLimitType] ?? 7 * 864e5) }; else if (j.type === 'assistant' && !j.isApiErrorMessage) l = null; } catch {} }
+  return l && l.until > now && l.until < now + 8 * 864e5 ? l : null;
+}
+export function limit(now = Date.now()) {
+  if (now - lookedAt < 14000) return limited && limited.until > now ? limited : null; lookedAt = now; const root = path.join(HOME, '.claude', 'projects'), all = [];
+  try { for (const d of fs.readdirSync(root, { withFileTypes: true })) if (d.isDirectory()) for (const f of fs.readdirSync(path.join(root, d.name))) if (f.endsWith('.jsonl')) { const p = path.join(root, d.name, f), s = fs.statSync(p); if (now - s.mtimeMs < 8 * 864e5) all.push({ p, at: s.mtimeMs, size: s.size }); } } catch { return limited = null; }
+  const [f] = all.sort((a, b) => b.at - a.at); if (!f) return limited = null; const k = `${f.at}|${f.size}`; if (noted.get(f.p) !== k) { noted.clear(); noted.set(f.p, k); let fd; try { fd = fs.openSync(f.p, 'r'); const n = Math.min(f.size, 4e5), b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, f.size - n); limited = readLimit(b.toString('utf8'), now); } catch { limited = null; } finally { if (fd) fs.closeSync(fd); } }
+  return limited && limited.until > now ? limited : null;
+}
+
 /** yes, no, or null to leave it to Claude's own prompt. */
 export function answer(id, yes) {
   const a = asking.get(id); if (!a) return false; asking.delete(id); clearTimeout(a.t); const s = sessions.get(id); if (s) s.state = 'working'; if (a.res.writableEnded || a.res.destroyed) return false;

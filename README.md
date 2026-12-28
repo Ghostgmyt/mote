@@ -30,6 +30,9 @@ Removing a background and turning speech into text run on your own computer. If 
 ## What leaves the computer
 Files never go to a server, and neither does the mirror: the camera is on only while you look at it. These do go out, and only when used: the city for the weather (Open-Meteo), an email you send, to your own mail service, a look at Mote's own page for a new version, song name, artist and length (lyrics), a currency lookup, your calendar link to its own server, and a question you send to Claude or ChatGPT.
 
+## Live activities
+What is going on stays in the small island while it lasts, and a second one gets a little circle beside it: calls and downloads (Windows), Claude Code, timers, your next event and music. All of it is read on your own computer. For calls, Mote sees which app uses the microphone, never the sound. For Claude, it shows how long it has been working, and when a limit you reached starts over; how much of a limit is used is not written anywhere on the computer, so Mote does not show it.
+
 ## Updates
 Mote looks for a new version every six hours, fetches it quietly (about 0.6 MB) and starts it when you are away from the computer. Every version is signed, and one that does not start is dropped for the last good one. To send one out: raise `version` in `package.json`, run `node tools/release.mjs`, and put the two files from `dist` in a new GitHub release. The address is `updates` in `package.json`: `https://github.com/<owner>/<name>/releases/latest/download/`. If the parts in `dependencies` or Electron change, people are asked to download Mote again instead.
 

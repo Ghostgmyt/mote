@@ -29,7 +29,7 @@ const selY = sp(0, 0.26), barX = sp(0, 0.6, 0, 0.001); let tall = 120, bar = nul
 let lastHits = '';
 const tellHits = (out) => { const k = out.map((o) => [o.x, o.y, o.w, o.h].map((v) => Math.round(v / 3)).join()).join('|'); if (k !== lastHits) { lastHits = k; api.send('hits', out); } };
 function moveMarks() { if (sel) sel.style.transform = `translateY(${selY.x.toFixed(2)}px)`; if (bar) bar.style.transform = `scaleX(${Math.max(0, barX.x)})`; }
-function layout() { isle.draw(); moveMarks(); tellHits(isle.now() !== 'tucked' ? [isle.box()] : gripped() ? [{ x: isle.TOP_W / 2 - 250, y: 0, w: 500, h: 8 }] : []); }
+function layout() { isle.draw(); moveMarks(); tellHits(isle.now() !== 'tucked' ? [isle.box(), isle.bubble()].filter(Boolean) : gripped() ? [{ x: isle.TOP_W / 2 - 250, y: 0, w: 500, h: 8 }] : []); }
 /** A window that was pulled up to the top of the screen, but not maximised, has its resize handle exactly where people reach for Mote. There, the middle of that strip belongs to Mote, or they would grab the window instead. */
 function gripped() { return top_() && isle.live.cover === 1 && !!isle.live.grip; }
 addEventListener('pointerdown', (e) => { if (!open && !feeding && !e.button && isle.now() === 'tucked' && gripped()) show(); });
@@ -73,7 +73,7 @@ async function pane(arg, dir = 0) {
 const redraw = () => whenUp(() => { if (open && !usesList() && tab !== 'home' && tab !== 'mirror' && tab !== 'mail') pane(); });
 $('gear').onclick = () => go2(tab === 'settings' ? 'home' : 'settings'); $('note').onclick = () => go2(tab === 'note' ? 'home' : 'note');
 /** What to show first: whatever matters right now. */
-const best = () => (asks.length ? 'claude' : job || recording || (['busy', 'done', 'chat'].includes(screenState) && Date.now() - closedAt < 90000) || has() ? 'ask' : 'home');
+const best = () => (asks.length || (['claude', 'limit'].includes(isle.acts()[0]?.id) && /claude/i.test(isle.live.front)) ? 'claude' : job || recording || (['busy', 'done', 'chat'].includes(screenState) && Date.now() - closedAt < 90000) || has() ? 'ask' : 'home');
 function show(fresh = true, { on, focus = true } = {}) {
   if (open) { if (on) go2(on); if (focus) pin(); return; } open = true; been = false; clearTimeout(leaveT); leaveT = null; if (!used) $('pane').replaceChildren(); used = true; unfake?.(); glance = !focus; panel.style.opacity = ''; near = {};
   const keep = job || (['busy', 'done', 'chat'].includes(screenState) && Date.now() - closedAt < 90000);
@@ -397,13 +397,21 @@ api.on('calendar', (r) => { if (r.ok && !open) { isle.peek([sym('calendar'), wor
 api.on('update', () => { if (tab === 'settings') redraw(); });
 api.on('power', async (on) => { if (!prefs.lights || isle.live.cover === 2) return; const b = await navigator.getBattery?.().catch(() => null); if (on) isle.glow('#30d158'); if (!open) isle.peek([sym(on ? 'zap' : 'battery-medium'), words(on ? 'Charging' : 'On battery', b ? `${Math.round(b.level * 100)}%` : '')], { ms: 2600, width: 230 }); });
 
+// ---------- What is going on ----------
+let going = []; const EV = 15 * 6e4, nearEvent = () => { const now = Date.now(), e = prefs.acts === false ? null : ahead.find((x) => !x.allDay && x.start - now < EV && x.start > now - 6e4); return e ? [{ id: 'event', app: '', start: e.start }] : []; };
+const gather = () => { const n = [...nearEvent(), ...going], k = JSON.stringify(n); if (k === JSON.stringify(isle.live.acts)) return; isle.live.acts = n; isle.refresh(); };
+api.on('acts', (l) => { going = l; gather(); if (open && tab === 'claude') redraw(); }); api.on('front', (a) => { if (a === isle.live.front) return; isle.live.front = a; isle.refresh(); }); setInterval(gather, 20000);
+api.on('loaded', (d) => { if (open) return; isle.peek([sym('file-down'), words(d.name, 'Downloaded')], { ms: 5000, width: 400, click: () => { api.send('reveal', d.file); isle.endPeek(); } }); });
+api.on('claude-back', () => { if (open) return; isle.glow('#30d158'); isle.peek([sym('bot'), words('Claude is ready again', 'Your limit has started over')], { ms: 8000, width: 400, click: () => isle.endPeek() }); });
+const GO = { rec: 'ask', job: 'ask', timer: 'today', event: 'today', song: 'playing', claude: 'claude', limit: 'claude' }; $('bub').onclick = (e) => { e.stopPropagation(); show(true, { on: GO[e.currentTarget.dataset.id] ?? 'home' }); };
 // ---------- Claude Code ----------
 let asks = [], runs = [];
 const reply = (id, yes) => { api.call('claude-answer', { id, yes }); isle.endPeek(); };
 function askCard(a) { const c = el('div', 'card askc amber'), h = el('div', 'who'), w = el('div', 'cmd', a.what), b = el('div', 'acts'); h.append(el('i', 'dot'), el('b', '', a.name), el('span', '', `needs permission, ${a.tool}`)); w.tabIndex = 0; b.append(btn('Deny', () => reply(a.id, false)), btn('Allow', () => reply(a.id, true), true), btn('Decide in Claude', () => reply(a.id, null))); c.append(h, w, b); return c; }
 async function claudePane(p) {
   const l = runs = await api.call('claude-list'), g = el('div'); for (const s of l) { if (s.state === 'asking') g.append(askCard(s)); else { const r = el('div', `card runc${s.state === 'done' ? ' green' : ''}`), h = el('div', 'who'), t = el('p', '', s.state === 'done' ? s.last || 'Finished' : s.step); t.dir = 'auto'; h.append(el('i', `dot${s.state === 'done' ? '' : ' live'}`), el('b', 'cut', s.name), el('small', '', s.state === 'done' ? `Finished ${ago(s.at)}` : 'Working')); r.append(h, t); g.append(r); } }
-  if (!l.length) { const b = el('div', 'blank'); b.append(el('b', '', 'Claude Code is quiet'), document.createTextNode('Start something in Claude Code and its progress shows up here.')); g.append(b); } g.className = 'runs'; p.replaceChildren(g);
+  const lim = going.find((a) => a.id === 'limit'); if (lim) { const r = el('div', 'card runc'), h = el('div', 'who'), t = new Date(lim.until); h.append(el('i', 'dot'), el('b', 'cut', 'Limit reached'), el('small', '', `Back at ${t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${t.toDateString() === new Date().toDateString() ? '' : `, ${t.toLocaleDateString([], { weekday: 'long' })}`}`)); r.append(h, el('p', '', 'Mote tells you when Claude is ready again.')); g.prepend(r); }
+  if (!l.length && !lim) { const b = el('div', 'blank'); b.append(el('b', '', 'Claude Code is quiet'), document.createTextNode('Start something in Claude Code and its progress shows up here.')); g.append(b); } g.className = 'runs'; p.replaceChildren(g);
 }
 const mood = () => { const st = asks.length ? 'ask' : tab === 'playing' && isle.live.song ? 'song' : ''; document.body.dataset.mood = st; light(st); };
 // A soft light at the foot of the island. It is strong only behind a song, where it comes from the cover. Elsewhere it is barely there, and lists and settings stay plain.
@@ -420,7 +428,7 @@ api.on('claude', ({ list: l, event: e }) => {
 });
 
 const greet = async (n = 0) => { try { return await api.call('hello'); } catch (e) { if (n > 40) throw e; await new Promise((r) => setTimeout(r, 150)); return greet(n + 1); } };   // never left half drawn because the app was a moment slower
-const hi = await greet(); isle.useIcons(hi.icons); isle.useBehind(() => api.call('behind')); prefs = hi.settings; linked = !!prefs.claude; isle.live.mac = hi.mac; isle.live.cover = hi.cover; isle.live.grip = hi.grip; isle.live.room = hi.room ?? 0; timers = hi.timers; setTimers(timers);
+const hi = await greet(); isle.useIcons(hi.icons); isle.useBehind(() => api.call('behind')); prefs = hi.settings; linked = !!prefs.claude; isle.live.mac = hi.mac; isle.live.cover = hi.cover; isle.live.grip = hi.grip; isle.live.room = hi.room ?? 0; isle.live.front = hi.front ?? ''; timers = hi.timers; setTimers(timers);
 $('gear').replaceChildren(isle.svg('settings')); { const m = isle.svg('search'); m.classList?.add('mag'); $('back').after(m); } $('note').replaceChildren(isle.svg('note')); delete $('tabs').dataset.has; live = true; for (const [i, n, t, u] of [[0, 'wand-sparkles', 'Change', 'Convert, edit, print'], [1, 'send', 'Send', 'To any device'], [2, 'inbox', 'Shelf', 'Keep it handy']]) zones[i].append(isle.svg(n), el('b', '', t), el('small', '', u));
 attach({ redraw, hide, give, tell: (t, ic) => tell(t, 2600, ic), tab: (t, a) => { pin(); go2(t, a); }, dragOut, pin, focused: () => open && !glance });
 attachCards({ stop: () => { if (job) api.send('stop', job); }, thumb: () => $('pane').querySelector('.pics img') ?? held.querySelector('.pics img'), run: quiet, finish: (r) => { drill = null; r.stopped ? go(-1) : finish(r, 'Send'); }, start, hide, tab: (t, a) => { pin(); go2(t, a); }, sent: () => { isle.glow('#30d158'); setTimeout(() => { if (tab === 'send') { hide(); reset(); } }, 1500); }, clear: () => { reset(false); go2('send'); }, pick: async () => { const f = await api.call('pick'); if (f) { await give({ files: f }); go2('send'); } } });

@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id), body = document.body;
 export const TOP_W = 880, SIDE_W = 440, OPEN_W = 790, NOTCH_W = 800, ZONES_W = 560, SIDE_OPEN = 384;
 const sp = (x, speed, damp = 1, eps = 0.03) => new Spring(x, { speed, bounce: 1 - damp, eps });
 const w = sp(170, 0.4), h = sp(0, 0.4), r = sp(10, 0.4), f = sp(0, 0.3), cy = sp(400, 0.42);
-export const live = { song: null, cover: 0, bar: 0, notch: { w: 0, h: 0 }, timer: null, job: null, recording: null, mac: false, glass: false, stay: 'auto', verse: null, at: 'top', y: 0.5, H: 800, near: false, screen: [1536, 864], size: 'fit', room: 0 };
+export const live = { song: null, cover: 0, bar: 0, notch: { w: 0, h: 0 }, timer: null, job: null, recording: null, mac: false, glass: false, stay: 'auto', verse: null, at: 'top', y: 0.5, H: 800, near: false, screen: [1536, 864], size: 'fit', room: 0, acts: [], front: '' };
 /** With the bar on, everything that opens comes out from under it. This is how far down that is. */
 const under = () => (side() || live.notch.h ? 0 : live.room);
 /** The small island's own measures on this screen. */
@@ -29,7 +29,12 @@ export const setRing = (s, p) => { s.lastChild.style.strokeDasharray = `${Math.m
 export const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)), hh = Math.floor(s / 3600), z = (n) => String(n).padStart(2, '0'); return hh ? `${hh}:${z(Math.floor((s % 3600) / 60))}:${z(s % 60)}` : `${Math.floor(s / 60)}:${z(s % 60)}`; };
 
 // ---------- What it is ----------
-const busyNow = () => !!(live.recording || live.job || live.timer || live.song?.playing);
+/** Everything going on, the most pressing first. What belongs to the app in front comes before the rest, so opening Claude shows Claude. */
+export function acts() {
+  const s = live.song, get = (id) => live.acts.filter((a) => a.id === id), o = [...(live.recording ? [{ id: 'rec' }] : []), ...(live.job ? [{ id: 'job' }] : []), ...(live.timer ? [{ id: 'timer' }] : []), ...get('event'), ...(live.recording ? [] : get('call')), ...(s?.playing ? [{ id: 'song', app: s.app }] : []), ...get('limit'), ...get('claude'), ...get('download')];
+  const f = live.front.toLowerCase(), i = f ? o.findIndex((a) => a.app && (f.includes(a.app.toLowerCase()) || a.app.toLowerCase().includes(f))) : -1; if (i > 0 && !['rec', 'job'].includes(o[0].id)) o.unshift(...o.splice(i, 1)); return o;
+}
+const busyNow = () => acts().length > 0, first = () => acts()[0]?.id;
 /** Where it rests when nobody is using it. On Windows it stays out of sight whenever a window is using the top of the screen. */
 const restMode = () => (side() ? (live.cover === 2 ? 'tucked' : busyNow() && live.stay === 'always' ? 'compact' : live.near && live.stay === 'always' ? 'compact' : live.near || live.stay === 'always' ? 'lip' : 'tucked') : live.cover === 2 ? 'tucked' : live.stay === 'always' ? 'compact' : live.mac && live.bar ? (busyNow() ? 'compact' : 'tucked') : live.cover ? 'tucked' : busyNow() ? 'compact' : 'lip');
 export const isSmall = () => ['tucked', 'lip', 'compact', 'peek'].includes(mode);
@@ -41,7 +46,7 @@ function size() {
     case 'open': return [n.h ? NOTCH_W : OPEN_W, tall, 30, 12];
     case 'zones': return [n.h ? n.w + 430 : ZONES_W, 100 + n.h + under(), 30, 12];
     case 'peek': return [Math.max(peekW, n.w + 60), peekH + n.h + under(), 24, 10];
-    case 'compact': { const wide = live.verse && live.song?.playing ? Math.max(mine.w, verseW) : busyNow() ? compactW : mine.w; return [n.w ? n.w + (busyNow() ? (live.verse ? 2 * Math.min(210, verseW / 2) : 84) : 0) : wide, n.h || mine.h, n.h ? n.h * 0.36 : mine.r, n.h ? 6 : mine.f]; }
+    case 'compact': { const wide = live.verse && first() === 'song' ? Math.max(mine.w, verseW) : busyNow() ? compactW : mine.w; return [n.w ? n.w + (busyNow() ? (live.verse && first() === 'song' ? 2 * Math.min(210, verseW / 2) : 84) : 0) : wide, n.h || mine.h, n.h ? n.h * 0.36 : mine.r, n.h ? 6 : mine.f]; }
     case 'lip': return [mine.lip, 5, 4, 0];
     default: return [120, 0, 4, 0];
   }
@@ -64,7 +69,7 @@ export function go(next) {
   const before = mode; mode = next; if (['open', 'zones'].includes(before) && next !== before) overIt = false;   // forget the pointer, or a later message would wait for it forever
  body.classList.toggle('big', ['open', 'zones', 'peek'].includes(next));
   $('compact').classList.toggle('on', next === 'compact'); $('peek').classList.toggle('on', next === 'peek'); if (next !== 'peek') delete body.dataset.peek; $('zones').classList.toggle('on', next === 'zones'); $('inner').classList.toggle('on', next === 'open'); body.dataset.m = next;
-  if (next !== 'peek') clearTimeout(peekT); move(before); beat(); if (before !== next) onMode(next, before);
+  if (next !== 'peek') clearTimeout(peekT); popped(); move(before); beat(); if (before !== next) onMode(next, before);
 }
 let behind = () => null; export const useBehind = (f) => { behind = f; }; glass.listen(() => wake());
 /** The glass look was turned off: stop looking at the screen and take the glass away. */
@@ -80,18 +85,28 @@ export function refresh() { drawCompact(); if (['tucked', 'lip', 'compact'].incl
 export const resettle = () => move(mode);
 export const setTall = (t) => { tall = t; if (mode === 'open') { move('open'); } };
 
-let faces = '';
+let faces = '', extra = '', secT = null;
+const art = (src) => Object.assign(el('img'), { src, alt: '' }), span = (ms) => { const m = Math.max(1, Math.ceil(ms / 6e4)), h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? `${d}d ${h % 24}h` : h ? `${h}h ${m % 60}m` : `${m}m`; }, weight = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : n < 1e9 ? `${Math.round(n / 1e6)} MB` : `${(n / 1e9).toFixed(1)} GB`);
+/** What one of them looks like: on the left, on the right, and alone in the little circle. */
+const LOOK = {
+  rec: () => [el('i', 'rec'), el('span', 'n'), el('i', 'rec')], job: () => [svg('sparkles'), ring(0.05, '#fff'), ring(0.05, '#fff')], timer: () => [ring(1), el('span', 'n'), ring(1)],
+  event: () => [svg('calendar'), el('span', 'n'), svg('calendar')], call: () => { const c = () => { const i = el('i', 'on-air'); i.append(svg('mic')); return i; }; return [c(), el('span', 'n'), c()]; },
+  song: () => { const v = wave(), c = () => (live.song.art ? art(live.song.art) : svg('music')); v.style.setProperty('--tint', live.song.tint); return [c(), v, c()]; },
+  claude: () => [svg('bot'), el('span', 'n'), ring(0.02, '#fff'), ring(0.02, '#fff')], limit: () => [svg('bot'), el('span', 'n'), ring(1, 'var(--bad)'), ring(1, 'var(--bad)')], download: () => [svg('file-down'), el('span', 'n'), svg('file-down')],
+};
+const sign = (a) => (a ? [a.id, a.app, a.id === 'song' && [live.song.song, !!live.song.art, live.song.tint]].join() : '');
 function drawCompact() {
-  body.classList.toggle('sung', !!live.song?.playing); const [a, b] = $('compact').querySelectorAll('.slot'), s = live.song, key = [s?.song, s?.playing, !!s?.art, s?.tint, !!live.timer, !!live.job, !!live.recording, live.at].join(); compactW = live.timer || live.recording ? Math.max(mine.w, Math.round(mine.h * 6.6)) : mine.w;   // it keeps its shape when a song starts, and only a clock needs a little more
-  if (key !== faces) {
-    faces = key; a.replaceChildren(); b.replaceChildren();
-    if (live.recording) { a.append(el('i', 'rec')); b.append(el('span', 'n')); }
-    else if (live.job) { a.append(svg('sparkles')); b.append(ring(live.job.p ?? 0.05, '#fff')); }
-    else if (live.timer) { if (s?.playing && s.art) { const im = el('img'); im.src = s.art; im.alt = ''; a.append(im); } else a.append(ring(1)); b.append(el('span', 'n')); }
-    else if (s?.playing) { if (s.art) { const im = el('img'); im.src = s.art; im.alt = ''; a.append(im); } else a.append(svg('music')); const v = wave(); v.style.setProperty('--tint', s.tint); b.append(v); }
-    else if (side()) a.append(svg('sparkles'));
-  }
-  tick();
+  const all = acts(), [one, two] = all, [a, b] = $('compact').querySelectorAll('.slot'), key = `${sign(one)}|${live.at}`; body.classList.toggle('sung', one?.id === 'song'); $('compact').classList.toggle('mute', one?.id !== 'song'); compactW = one && !['song', 'job'].includes(one.id) ? Math.max(mine.w, Math.round(mine.h * 6.6)) : mine.w;   // it keeps its shape when a song starts, and only words need a little more
+  if (key !== faces) { faces = key; a.replaceChildren(); b.replaceChildren(); if (one) { const p = LOOK[one.id](); a.append(p[0]); b.append(...p.slice(1, -1)); } else if (side()) a.append(svg('sparkles')); }
+  if (two && sign(two) !== extra) { extra = sign(two); bub.replaceChildren(LOOK[two.id]().at(-1)); bub.dataset.id = two.id; if (pop.to) pop.kick(-3); } popped();
+  clearInterval(secT); secT = all.slice(0, 2).some((x) => ['call', 'claude', 'limit', 'event', 'download'].includes(x.id)) ? setInterval(tick, 1000) : null; tick();
+}
+/** The second activity pops out beside the island, the way it does on an iPhone, and slips back behind it when the island opens. */
+const bub = $('bub'), pop = sp(0, 0.42, 0.7, 0.004); const popped = () => pop.go(mode === 'compact' && !side() && acts().length > 1 ? 1 : 0);
+export const bubble = () => (pop.to && !side() ? { x: TOP_W / 2 + size()[0] / 2 + 2, y: 0, w: mine.h + 6, h: live.notch.h || mine.h } : null);
+function drawBubble(x, W) {
+  const p = Math.max(0, pop.x); if (p < 0.02 || side()) { if (bub.style.visibility !== 'hidden') bub.style.visibility = 'hidden'; return; }
+  const D = (live.notch.h || mine.h) - 6, gap = under() ? 6 : 4 + f.x; bub.style.visibility = 'visible'; bub.style.opacity = Math.min(1, p * 1.6).toFixed(2); bub.style.transform = `translate(${(x + W + gap - (1 - p) * (D + gap)).toFixed(2)}px,3px) scale(${(0.5 + 0.5 * p).toFixed(3)})`;
 }
 /** The line being sung, in the small island. Its width follows the words. */
 const ruler = document.createElement('canvas').getContext('2d');
@@ -101,8 +116,10 @@ export function sing(text) {
   const n = el('span', 'verse', text ?? ''); n.dir = 'auto'; v.replaceWith(n); if (text && !still.matches) n.animate([{ opacity: 0, transform: 'translateY(7px)' }, { opacity: 1, transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.22,1,.36,1)' }); if (mode === 'compact') move('compact');
 }
 export function tick() {
-  const n = $('compact').querySelector('.n'), rg = $('compact').querySelector('.ring'); if (live.recording) { if (n) n.textContent = clock(Date.now() - live.recording); }
-  else if (live.job) { if (rg) setRing(rg, live.job.p ?? 0.05); } else if (live.timer) { const left = live.timer.end - Date.now(); if (n) n.textContent = clock(left); if (rg) setRing(rg, left / live.timer.total); }
+  const [one, two] = acts(), now = Date.now(), put = (a, box) => { if (!a) return; const n = box.querySelector('.n'), g = box.querySelector('.ring'), say = (x) => { if (n && n.textContent !== x) n.textContent = x; };
+    if (a.id === 'rec') say(clock(now - live.recording)); else if (a.id === 'job') { if (g) setRing(g, live.job.p ?? 0.05); } else if (a.id === 'timer') { const left = live.timer.end - now; say(clock(left)); if (g) setRing(g, left / live.timer.total); }
+    else if (a.id === 'call') say(clock(now - a.since)); else if (a.id === 'claude') { say(clock(now - a.since)); if (g) setRing(g, (((now - a.since) / 1000) % 60) / 60); } else if (a.id === 'limit') { say(span(a.until - now)); if (g) setRing(g, (a.until - now) / (a.until - a.from)); } else if (a.id === 'event') say(a.start > now ? span(a.start - now) : 'Now'); else if (a.id === 'download') say(weight(a.size)); };
+  put(one, $('compact')); if (two && bub.dataset.id === two.id) put(two, bub);
 }
 // The little bars. Ten gentle steps a second look the same as a hundred and forty, and cost almost nothing.
 let beatT; const beatOn = () => live.song?.playing && !still.matches && document.querySelector('.layer.on .wave, #inner.on .wave');
@@ -129,7 +146,7 @@ function keyLine(H) { const rm = under(), o = !rm ? 0 : Math.round(100 * Math.ma
 const GAP = 8, floats = () => live.glass && !live.notch.h;
 export const box = () => { if (side()) { const [W, H, , F] = size(), g = floats() && W > 10 ? GAP : 0, c = middle(H), ww = W && Math.max(W, 12) + g; return { x: live.at === 'right' ? SIDE_W - ww : 0, y: c - H / 2 - F, w: ww, h: H + 2 * F }; } const [W, H, , F] = size(); return { x: TOP_W / 2 - W / 2 - F, y: 0, w: W + 2 * F, h: H }; };
 export function draw() {
-  if (side()) return drawSide();
+  drawBubble(TOP_W / 2 - Math.max(0, w.x) / 2, Math.max(0, w.x)); if (side()) return drawSide();
   if (!floats() && glass.visible()) glass.wipe(); const W = Math.max(0, w.x), H = Math.max(0, h.x), x = TOP_W / 2 - W / 2, R = Math.max(0, Math.min(r.x, H / 2, W / 2)), F = Math.max(0, Math.min(f.x, H / 2)), seen = H > 0.4 ? 'visible' : 'hidden';
   panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (seen === 'hidden') return; keyLine(H);
   if (floats()) {

@@ -1,11 +1,12 @@
 // Everything the island shows that comes from the computer: music, copies, the day, the shelf, undo, alerts and sending.
 import { app, clipboard, dialog, nativeImage, powerMonitor, safeStorage, shell, systemPreferences } from 'electron';
+import * as acts from './acts.js';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import { isMac, isWin, homeDir, Friendly, run } from './util.js';
 import * as host from './host.js'; import * as clips from './clips.js'; import * as day from './day.js'; import * as share from './share.js'; import * as lyrics from './lyrics.js'; import * as agents from './agents.js'; import * as sky from './sky.js'; import crypto from 'node:crypto';
 import { startWatch, stopWatch, setAlerts } from './watch.js'; import { watchMoves, moves, moveBack, stopMoves } from './moves.js';
 let say, prefs, savePrefs, describe, busy = () => {}, onBar = () => {}, front = '', song = null, closed = [], cover = 0, grip = false, quietUntil = 0, dayT, told = new Set(), muted = false, access = null;
-export const DEFAULTS = { home: 'top', hover: true, clips: true, alerts: 'off', alertApps: [], alertSeen: [], calendars: [], ownCalendar: false, shelf: [], hideShare: false, receive: false, code: null, lights: true, claude: false, claudeKey: null, stay: isMac ? 'always' : 'auto', look: 'black', lyrics: true, verse: false, weather: true, city: null, leave: true, room: false, size: 'fit', brain: 'pc', mails: [] };
+export const DEFAULTS = { acts: true, home: 'top', hover: true, clips: true, alerts: 'off', alertApps: [], alertSeen: [], calendars: [], ownCalendar: false, shelf: [], hideShare: false, receive: false, code: null, lights: true, claude: false, claudeKey: null, stay: isMac ? 'always' : 'auto', look: 'black', lyrics: true, verse: false, weather: true, city: null, leave: true, room: false, size: 'fit', brain: 'pc', mails: [] };
 export const state = () => ({ song, cover, grip, front, closed: closed.length });
 
 /** One lively colour from a cover, bright enough to read on black. */
@@ -36,7 +37,8 @@ function heard(m) {
     case 'clip': if (waiting && !m.secret) seek(); if (!prefs.clips) return; if (m.secret) return; clips.take().then((c) => c && say('clips')).catch((e) => console.error('clips', e.message)); return;
     case 'closed': { if (/(electron|mote|setup|install|unins|update)[^\\/]*$/i.test(m.exe)) return; closed = [{ ...m, at: Date.now() }, ...closed.filter((c) => c.exe !== m.exe)].slice(0, 8); return say('undo'); }
     case 'cover': cover = m.level; grip = !!m.grip; say('grip', grip); if (cover === 2) busy(); onBar(); return say('cover', m.level);
-    case 'front': front = m.app ?? ''; return onBar();
+    case 'front': front = m.app ?? ''; say('front', front); return onBar();
+    case 'mic': return acts.heardMic(m);
     case 'drag': return say('dragging', m.on);
     case 'press': return say('press');
     case 'notch': return say('notch', { w: m.w, h: m.h });
@@ -90,8 +92,8 @@ export function keep(files) { prefs.shelf = [...new Set([...files, ...prefs.shel
 async function shelf() { prefs.shelf = prefs.shelf.filter((f) => fs.existsSync(f)); return (await Promise.all(prefs.shelf.map(describe))).filter(Boolean); }
 
 const flag = (k) => (v) => { prefs[k] = !!v; };
-const SET = { hover: flag('hover'), clips: flag('clips'), hideShare: flag('hideShare'), lights: flag('lights'), claude: flag('claude'), lyrics: flag('lyrics'), weather: flag('weather'), leave: flag('leave'), size: (v) => { if (['slim', 'fit', 'big'].includes(v)) prefs.size = v; }, room: flag('room'), brain: (v) => { if (['pc', 'claude', 'chatgpt'].includes(v)) prefs.brain = v; }, degrees: (v) => { if (['c', 'f'].includes(v)) { prefs.degrees = v; sky.forget(); } }, verse: flag('verse'), stay: (v) => { if (['always', 'auto'].includes(v)) prefs.stay = v; }, look: (v) => { if (['black', 'glass'].includes(v)) prefs.look = v; }, receive: flag('receive'), ownCalendar: flag('ownCalendar'), home: (v) => { if (['top', 'side'].includes(v)) prefs.home = v; }, alerts: (v) => { if (['off', 'phone', 'apps', 'all'].includes(v)) prefs.alerts = v; }, alertApps: (v) => { if (Array.isArray(v)) prefs.alertApps = v.map(String).slice(0, 30); }, code: (v) => { if (share.goodCode(v)) prefs.code = v; } };
-export function settings() { const { hover, clips: c, alerts, alertApps, alertSeen, ownCalendar, hideShare, receive, code, lights, home, claude, stay, look, lyrics: ly, verse, weather, city, leave, room, brain, size } = prefs; return { size, leave, room, brain, weather, city: city?.name ?? null, degrees: sky.unit(prefs), claude, stay, look, lyrics: ly, verse, home, hover, clips: c, alerts, alertApps, alertSeen, ownCalendar, hideShare, receive, code, lights, calendars: prefs.calendars.map((x) => x.name), muted: isWin && muted, access, mac: isMac, screenOk: !isMac || systemPreferences.getMediaAccessStatus('screen') === 'granted' }; }
+const SET = { hover: flag('hover'), clips: flag('clips'), hideShare: flag('hideShare'), lights: flag('lights'), claude: flag('claude'), lyrics: flag('lyrics'), weather: flag('weather'), leave: flag('leave'), acts: (v) => { flag('acts')(v); acts.settingsChanged(); }, size: (v) => { if (['slim', 'fit', 'big'].includes(v)) prefs.size = v; }, room: flag('room'), brain: (v) => { if (['pc', 'claude', 'chatgpt'].includes(v)) prefs.brain = v; }, degrees: (v) => { if (['c', 'f'].includes(v)) { prefs.degrees = v; sky.forget(); } }, verse: flag('verse'), stay: (v) => { if (['always', 'auto'].includes(v)) prefs.stay = v; }, look: (v) => { if (['black', 'glass'].includes(v)) prefs.look = v; }, receive: flag('receive'), ownCalendar: flag('ownCalendar'), home: (v) => { if (['top', 'side'].includes(v)) prefs.home = v; }, alerts: (v) => { if (['off', 'phone', 'apps', 'all'].includes(v)) prefs.alerts = v; }, alertApps: (v) => { if (Array.isArray(v)) prefs.alertApps = v.map(String).slice(0, 30); }, code: (v) => { if (share.goodCode(v)) prefs.code = v; } };
+export function settings() { const { acts: ac, hover, clips: c, alerts, alertApps, alertSeen, ownCalendar, hideShare, receive, code, lights, home, claude, stay, look, lyrics: ly, verse, weather, city, leave, room, brain, size } = prefs; return { acts: ac, size, leave, room, brain, weather, city: city?.name ?? null, degrees: sky.unit(prefs), claude, stay, look, lyrics: ly, verse, home, hover, clips: c, alerts, alertApps, alertSeen, ownCalendar, hideShare, receive, code, lights, calendars: prefs.calendars.map((x) => x.name), muted: isWin && muted, access, mac: isMac, screenOk: !isMac || systemPreferences.getMediaAccessStatus('screen') === 'granted' }; }
 const noteFile = () => path.join(app.getPath('userData'), 'scratch.txt');
 /** The music app on this computer, for when nothing is playing. */
 const PLAYERS = [/^spotify$/i, /^apple music$/i, /^music$/i, /^youtube music$/i, /^(tidal|deezer|anghami|amazon music|itunes)$/i], player = async () => { const l = await host.installedApps().catch(() => []); for (const r of PLAYERS) { const a = l.find((x) => r.test(x.name)); if (a) return a; } return null; };
@@ -126,7 +128,8 @@ export const calls = {
 const places = () => ['desktop', 'downloads', 'documents'].map((p) => app.getPath(p));
 export function begin(o) {
   ({ say, prefs, savePrefs, describe } = o); busy = o.busy ?? busy; onBar = o.bar ?? onBar; if (o.quiet) return; if (prefs.clips) clips.load();
-  startWatch(heard, prefs.alerts === 'off' ? 'off' : 'on'); if (isWin) watchMoves(places()); listen(); if (prefs.claude && prefs.claudeKey) agents.serve(prefs.claudeKey, (m) => say('claude', m));
+  startWatch(heard, prefs.alerts === 'off' ? 'off' : 'on'); if (isWin) watchMoves(places()); listen(); if (prefs.claude && prefs.claudeKey) agents.serve(prefs.claudeKey, (m) => { say('claude', m); acts.push(); });
+  acts.begin({ tell: (l) => say('acts', l), on: () => prefs.acts !== false, claude: () => (prefs.claude ? agents.list() : []), limit: () => (prefs.claude ? agents.limit() : null), done: (d) => say('loaded', d), back: () => say('claude-back'), dir: isWin ? app.getPath('downloads') : null });   // on a Mac, looking into Downloads would bring up a question nobody expects
   powerMonitor.on('on-ac', () => say('power', true)); powerMonitor.on('on-battery', () => say('power', false));
   dayTick(); dayT = setInterval(dayTick, 30000); powerMonitor.on('resume', () => { day.forgetDay(); dayTick(); });
 }

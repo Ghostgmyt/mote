@@ -1,0 +1,28 @@
+// Live activities: things that are going on by themselves, for the small island. Everything here is read on this computer and nothing is ever sent anywhere.
+import fs from 'node:fs'; import path from 'node:path';
+/** Apps that only hold the microphone while somebody is talking to somebody. For the others it just says the microphone is on. */
+const CALLS = /discord|zoom|teams|whatsapp|skype|slack|telegram|webex|signal|viber|messenger|phone link|line\b/i, PART = /\.(crdownload|part|partial|opdownload|download)$/i;
+let was = null, tell = () => {}, on = () => true, claude = () => [], limit = () => null, done = () => {}, back = () => {}, mic = null, dir = null, load = null, last = '', timer = null, poll = null, before = null;
+export function list() {
+  if (!on()) return []; const o = [], now = Date.now(), c = claude().filter((s) => s.state === 'working' && s.since && now - s.at < 12 * 6e4).sort((a, b) => a.since - b.since)[0], l = limit(); if (was && was.until <= now) { was = null; back(); } if (l) was = l;
+  if (mic) o.push({ id: 'call', app: mic.app, call: CALLS.test(mic.app), since: mic.since });
+  if (l && l.until > now) o.push({ id: 'limit', app: 'Claude', from: l.from, until: l.until }); else if (c) o.push({ id: 'claude', app: 'Claude', since: c.since });
+  if (load) o.push({ id: 'download', app: '', size: load.size }); return o;
+}
+/** Tells the island, but only when something is different. */
+export function push() { const l = list(), k = JSON.stringify(l); if (k !== last) { last = k; tell(l); } }
+export function heardMic(m) { mic = m.app ? { app: String(m.app).slice(0, 60), since: m.since > 0 && m.since <= Date.now() + 5000 ? m.since : Date.now() } : null; push(); }
+
+/** A download in a browser is a file that grows under a temporary name, and then gets its real one. */
+export function scan() {
+  let all; try { all = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name); } catch { return; }
+  const now = Date.now(), parts = []; for (const n of all) if (PART.test(n)) try { const s = fs.statSync(path.join(dir, n)); if (now - s.mtimeMs < 45000) parts.push({ n, size: s.size }); } catch {}   // an old one was given up long ago
+  if (parts.length) { before ??= new Set(all.filter((n) => !PART.test(n))); load = { size: parts.reduce((a, p) => a + p.size, 0) }; clearTimeout(poll); poll = setTimeout(scan, 1500); }
+  else if (load) { const big = load.size, fresh = all.filter((n) => !PART.test(n) && !before.has(n)).map((n) => { try { const f = path.join(dir, n), s = fs.statSync(f); return { file: f, name: n, size: s.size, at: Math.max(s.mtimeMs, s.ctimeMs) }; } catch { return null; } }).filter((x) => x && now - x.at < 60000).sort((a, b) => b.at - a.at)[0]; load = null; before = null; if (fresh && on() && big > 0) done(fresh); }
+  push();
+}
+export function begin(o) {
+  ({ tell = tell, on = on, claude = claude, limit = limit, done = done, back = back } = o); clearInterval(timer); timer = setInterval(push, 5000);
+  if (!o.dir) return; dir = o.dir; let t; try { fs.watch(dir, () => { clearTimeout(t); t = setTimeout(scan, 400); }).on('error', () => {}); } catch {} 
+}
+export const settingsChanged = () => { last = ''; push(); };
