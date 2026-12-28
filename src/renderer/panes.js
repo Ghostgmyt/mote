@@ -1,5 +1,6 @@
 // What each tab shows.
 import { svg, disc, notice, tile, wave, ring, setRing, clock, live, beat } from './island.js';
+import { brainLine } from './brain.js';
 const api = window.mote;
 export const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 export const btn = (t, f, look = '') => { const b = el('button', `btn ${look}`, t); b.onclick = f; return b; };
@@ -124,7 +125,7 @@ async function settings(pane) {
   g.append(line(s.mac ? 'Use the Calendar app' : 'Use Outlook on this PC', s.mac ? 'Your Mac asks you to allow this once.' : 'Works while the Outlook app is open.', onoff(s, 'ownCalendar', 'Use my own calendar app')));
   g.append(line('Receive files from my other computer', s.receive ? 'Type this same code on the other one. Windows may ask to allow Mote on your network.' : 'Send files between your Mac and PC over your own Wi-Fi, encrypted.', onoff(s, 'receive', 'Receive files')));
   if (s.receive || s.code) { const c = el('input', 'line code'); c.value = s.code ?? ''; c.setAttribute('aria-label', 'Pairing code'); c.onfocus = () => ui.pin(); c.onchange = () => set('code', c.value); const r = el('div', 'set'); r.append(c, btn('New code', () => api.call('new-code').then(ui.redraw))); g.append(r); }
-  g.append(line('Hide Mote when I share my screen', 'People watching will not see it.', onoff(s, 'hideShare', 'Hide Mote when I share my screen')), line('Light when I plug in', '', onoff(s, 'lights', 'Light when I plug in')));
+  g.append(await brainLine()); g.append(line('Hide Mote when I share my screen', 'People watching will not see it.', onoff(s, 'hideShare', 'Hide Mote when I share my screen')), line('Light when I plug in', '', onoff(s, 'lights', 'Light when I plug in')));
   const u = await api.call('update'); if (u?.version) g.append(line(`Mote ${u.version}`, u.ready ? `Version ${u.ready} is here. It starts by itself when you are away, or now.` : u.big ? `Version ${u.big} has new parts inside, so it has to be downloaded again. Your things stay.` : !u.on ? 'Updates begin once Mote is online.' : u.trouble ? 'Could not look for a new version. Mote tries again later.' : 'Up to date. New versions arrive by themselves.', ...(u.ready ? [btn('Restart now', () => api.call('update', 'restart'), 'main')] : u.big ? [btn('Download', () => api.call('update', 'page'), 'main')] : u.on ? [btn('Check now', async (e) => { e.target.disabled = true; e.target.textContent = 'Checking'; await api.call('update', 'check'); ui.redraw(); })] : [])));
   pane.replaceChildren(g);
 }

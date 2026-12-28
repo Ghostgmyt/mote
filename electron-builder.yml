@@ -25,6 +25,7 @@ files:
 extraResources:
   - { from: bin, to: bin }
 win:
+  extraFiles: [{ from: vc, to: . }]     # three small Microsoft files that a new Windows can lack
   target: [{ target: nsis, arch: [x64] }]
   icon: assets/icon.png
 nsis:                # one double-click: no questions, no administrator, and Mote opens

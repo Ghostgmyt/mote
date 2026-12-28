@@ -20,7 +20,7 @@ Why the warning? Windows and Apple show it for apps whose maker has not paid the
 
 **New versions arrive by themselves.** You never have to download it again for them, except when Mote tells you so.
 
-**Optional:** for chatting, writing and translating on your own computer, Mote uses [Ollama](https://ollama.com), which is free. Install it, then run `ollama pull qwen3:4b-instruct` once. Everything else works without it.
+**The AI is optional.** The first time you chat, write or translate, Mote offers to fetch it: one press, 2.5 GB, or 1.3 GB for smaller computers. It is free, needs no account and no other app, and runs on your own computer, also without internet. Everything else works without it.
 
 ## Use it
 - Rest your pointer on the top middle edge of the screen. Move away and it leaves.
@@ -42,6 +42,13 @@ On a Mac, use Cmd in place of Ctrl.
 
 ## The offline tools
 Removing a background and turning speech into text run on your own computer. If their files did not come with your copy (90 to 200 MB each), Mote fetches them once from huggingface.co the first time you use them, and checks that they are exactly the right ones.
+
+## The AI, and memory
+Mote's AI is a small free engine ([llama.cpp](https://github.com/ggml-org/llama.cpp)) with one language model, fetched once and checked to be exactly the right files. A cut-off download goes on where it stopped, and waits while you play. If the Ollama app already has the same model, Mote shares it instead of fetching it again.
+
+It is only in memory while you use it: five minutes after the last word, or at once when a game starts, it is gone completely. Settings, “AI on this computer”, removes it again.
+
+`MOTE_TEST=ram` measures how much memory Mote takes, and `test/ram.ps1 -Id <process id>` measures one that is running.
 
 ## What leaves the computer
 Files never go to a server, and neither does the mirror: the camera is on only while you look at it. These do go out, and only when used: the city for the weather (Open-Meteo), an email you send or open, to your own mail service, a look at Mote's own page for a new version, song name, artist and length (lyrics), a currency lookup, your calendar link to its own server, and a question you send to Claude or ChatGPT.

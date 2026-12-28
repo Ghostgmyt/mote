@@ -9,3 +9,4 @@ Mote's own code is MIT. It also uses or learned from these, all free:
 
 - **Open-Meteo** for the weather (data under CC BY 4.0, free for non-commercial use).
 - **Nodemailer** (MIT-0) for sending email.
+- **llama.cpp** (MIT) runs the AI on the computer. The models are **Qwen3 4B** and **Qwen3.5 2B** by the Qwen team (Apache 2.0), in files made by Unsloth. None of them is part of Mote: they are fetched from their makers' own pages when somebody asks for them.

@@ -3,15 +3,18 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import { app } from 'electron';
-import { isWin, isMac, run } from './util.js';
+import { isWin, isMac, run, LIGHT } from './util.js';
 
 const dir = path.join(import.meta.dirname, 'host').replace('app.asar', 'app.asar.unpacked');
 let child, seq = 0, buf = '', born = 0, up = 0;   // when it was started, and when it first answered
 const waiting = new Map();
 
+/** Unused for ten minutes, or a game started: it goes, and its memory with it. The next question brings it back. */
+let tiredT; const tired = () => { clearTimeout(tiredT); if (!waiting.size) { tiredT = setTimeout(nap, 600000); tiredT.unref?.(); } };
+export function nap() { if (waiting.size || !child) return; clearTimeout(tiredT); const c = child; child = null; buf = ''; c.stdin.end(); }
 function start() {
   born = Date.now(); up = 0;
-  child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'host.ps1'), '-OwnPid', String(process.pid)], { windowsHide: true });
+  child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'host.ps1'), '-OwnPid', String(process.pid)], { windowsHide: true, env: LIGHT });
   child.stdout.setEncoding('utf8').on('data', (d) => {
     buf += d;
     let i;
@@ -21,7 +24,7 @@ function start() {
       let m; try { m = JSON.parse(line); } catch (e) { console.error('helper line', e.message); continue; } const w = waiting.get(m.id);
       if (!w) continue;
       waiting.delete(m.id); clearTimeout(w.t);
-      m.ok ? w.res(m.value) : w.rej(new Error(m.error));
+      m.ok ? w.res(m.value) : w.rej(new Error(m.error)); tired();
     }
   });
   const me = child, gone = () => { if (child && child !== me) return; child = null; buf = ''; for (const w of waiting.values()) { clearTimeout(w.t); w.rej(new Error('The system helper stopped')); } waiting.clear(); };

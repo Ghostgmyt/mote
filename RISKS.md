@@ -216,3 +216,20 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 9 | Something private goes public | Every saved version was searched for the email, name, keys and tokens | Searched, none found |
 | 10 | A broken download is published | The release stays hidden until both have been installed and used by a test | In the workflow |
 | 11 | Copying several files on a Mac loses one, because the small copy program ends too soon. This was a real bug | It stays a moment, looks whether all arrived, and tries again | Repeated 16 times on a real Mac before release |
+
+## Its own AI, and memory (29 December, version 0.9.0)
+| | What could happen | What Mote does | Checked |
+|---|---|---|---|
+| 1 | The download is cut off after 2 GB | It goes on where it stopped, also after Mote was closed | Tested by cutting it |
+| 2 | A wrong or changed file arrives | Its fingerprint does not match, so it is thrown away and nothing is run | Tested |
+| 3 | The download makes a game lag | It waits until the game is over | Tested |
+| 4 | The disk is nearly full | It looks first and says how much room is needed | In the code |
+| 5 | The AI keeps gigabytes of memory for nothing | Five minutes after the last word it is ended, at once when a game starts, and always with Mote itself | Tested |
+| 6 | It is ended while it was only just waking up, and stays | It is ended as soon as it is up | Tested |
+| 7 | The engine crashes, and the next question fails as well. This was a real bug while building | A new one takes over and the question is asked again | Tested by ending it |
+| 8 | The graphics driver cannot run it | It is started again on the processor alone, and Mote remembers that | In the code |
+| 9 | A new Windows lacks three small Microsoft files, so the engine and the background remover cannot start. The second could already happen | The installer brings them | Files checked in the installed app |
+| 10 | The small model gives a wrong fact | It chooses its words strictly: at the old setting it named a wrong capital 2 to 3 times in 100, now 0 in 100. It is still a small model and can be wrong | Asked 100 times |
+| 11 | Another program on the computer uses Mote's AI | It answers only on this computer, and only with a secret made new each time | In the code |
+| 12 | The Windows helper is resting when it is needed | It is woken when the pointer reaches the island. The first question then takes a second or two | Tested |
+| 13 | Somebody has Ollama and loses something | Nothing of Ollama is changed. The model is shared, and stays if either one is removed | Tried on a real one |

@@ -248,3 +248,5 @@ textarea{display:block;width:100%;height:150px;resize:none;padding:12px 14px;bor
 .glass.frosty.roomy #bub{background:linear-gradient(rgb(13 13 17/.6),rgb(13 13 17/.6)),var(--end,#222)}
 .glass.frosty.roomy.sung #key{background:color-mix(in srgb,var(--tint) 6%,rgb(13 13 17/.7))}
 .roomy #frost{filter:saturate(.5)}
+/* Getting the AI */
+.brainc{display:flex;gap:16px;align-items:flex-start;padding:10px 4px 4px}.brainc .txt{flex:1;min-width:0}.brainc .txt>b{display:block;font-size:14px;white-space:normal}.brainc .txt>span{display:block;color:var(--ink2);margin-top:3px;white-space:normal;text-wrap:pretty;font-variant-numeric:tabular-nums}.brainc .bar{margin:12px 0 0}.brainc .bar i{width:100%;transform-origin:0 50%;transition:transform .3s linear}.brainc .acts{margin-top:12px}.set>.r{display:flex;align-items:center;gap:8px;flex:none}.side .brainc{flex-wrap:wrap}.side .brainc .txt{flex:1 0 100%}

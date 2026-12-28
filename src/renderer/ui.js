@@ -1,6 +1,7 @@
 import { Spring, onFrame, wake, still } from './spring.js';
 import * as isle from './island.js';
 import { sendCard, printCard, attachCards } from './cards.js';
+import { brainCard, onReady } from './brain.js';
 import { PANES, calNews, onTap, follow, attach, leave, onLeave, setTimers, posNow, ago } from './panes.js';
 import * as home1 from './home.js';
 import { mailPane, forget as forgetMail } from './mail.js';
@@ -86,8 +87,10 @@ function show(fresh = true, { on, focus = true } = {}) {
 /** A click means it should stay until the person clicks away. */
 function pin() { if (!open || !glance) return; glance = false; api.send('open', true); if (usesList()) q.focus({ preventScroll: true }); }
 panel.addEventListener('pointerdown', (e) => { if (isle.now() === 'peek') return; if (!open) { if (['compact', 'lip'].includes(isle.now())) grab(e); return; } pin(); }, true);
+/** A little after it closed, the pictures and pages it no longer shows are let go. */
+let tidyT;
 function hide() {
-  if (!open) return; open = false; home1.rest(); const was = glance; glance = false; closedAt = Date.now(); leave(); inner.inert = true; isle.go('compact'); isle.rest(); if (!was) api.send('open', false); q.blur(); isle.refresh();
+  if (!open) return; open = false; clearTimeout(tidyT); tidyT = setTimeout(() => { if (!open) api.tidy(); }, 20000); home1.rest(); const was = glance; glance = false; closedAt = Date.now(); leave(); inner.inert = true; isle.go('compact'); isle.rest(); if (!was) api.send('open', false); q.blur(); isle.refresh();
 }
 const battery = () => navigator.getBattery?.().then((b) => { const n = Math.round(b.level * 100), e = $('bat'); e.hidden = b.level === 1 && b.dischargingTime === Infinity && b.charging; e.className = b.charging ? 'full' : n <= 20 ? 'low' : ''; e.replaceChildren(document.createTextNode(`${n}%`), isle.svg(b.charging ? 'battery-charging' : n <= 20 ? 'battery-low' : 'battery')); }).catch(() => {});
 function reset(draw = true) { input = {}; items = []; drill = null; q.value = ''; screenState = 'list'; hold(); if (draw) { if (tab !== 'ask') go2('ask'); else go(); } }
@@ -213,7 +216,7 @@ async function talk(text) {
   if (first) { const box = el('div', 'chat'), foot = el('div', 'c-f'), who = el('button', 'btn soft from'), fresh = btn('New chat', () => { chat = null; screenState = 'list'; q.value = ''; go(-1); q.focus(); }, false); fresh.classList.add('soft'); chat = { past: chat?.past ?? [], box, log: el('div', 'c-l'), who }; for (const m of chat.past) bubble(m.role, m.content); chat.log.onscroll = () => chat?.log.classList.toggle('over', chat.log.scrollTop > 4); const name = () => who.replaceChildren(document.createTextNode(BRAIN[prefs.brain] ?? BRAIN.pc), ...(brains.length ? [isle.svg('chevron-down')] : [])); name(); who.dataset.tip = brains.length ? 'Who answers' : 'Private, nothing leaves it'; who.onclick = async () => { const l = ['pc', ...brains]; prefs = { ...prefs, brain: l[(l.indexOf(prefs.brain) + 1) % l.length] }; name(); await api.call('set', { k: 'brain', v: prefs.brain }); }; foot.append(who, el('span', 'grow'), fresh); box.append(chat.log, foot); }
   screenState = 'chat'; if (first) { showField(); viewBox.replaceChildren(chat.box); anim(chat.box, { opacity: 0, transform: 'translateY(6px)' }, 260); } hint(); bubble('user', text); const t = bubble('assistant', ''), my = (job = Date.now() + Math.random()), C = chat; think(t); isle.live.job = { p: 0.05 };
   const L = lastBusy = { my, nt: el('small'), b: C.box, t, sc: C.log, want: '', chat: true }; stopNow = () => { if (job !== my) return; api.send('stop', my); end(L.want ? {} : { stopped: true }); }; field('stop'); q.focus();
-  const end = (r) => { if (job !== my) return; job = null; isle.live.job = null; isle.refresh(); field(''); speakUp(t); if (r.error || r.stopped) { t.classList.add('off'); L.want = ''; lastBusy = null; t.textContent = r.error ?? 'Stopped.'; C.log.scrollTop = 1e6; return; } if (r.text) L.want = r.text; if (!L.on) { L.on = true; flow(L); } L.done = true; C.past.push({ role: 'user', content: text }, { role: 'assistant', content: L.want }); C.past = C.past.slice(-20); const cp = clipBtn('copy', 'Copy', () => { api.send('copy', L.want); cp.replaceChildren(isle.svg('check')); setTimeout(() => cp.replaceChildren(isle.svg('copy')), 1200); }); t.parentNode.append(cp); if (!open) tell('Your answer is here', 5000, 'sparkles'); };
+  const end = (r) => { if (job !== my) return; job = null; isle.live.job = null; isle.refresh(); field(''); if (r.setup === 'ai') { lastBusy = null; chat = C.past.length ? C : null; return needAi(() => talk(text)); } speakUp(t); if (r.error || r.stopped) { t.classList.add('off'); L.want = ''; lastBusy = null; t.textContent = r.error ?? 'Stopped.'; C.log.scrollTop = 1e6; return; } if (r.text) L.want = r.text; if (!L.on) { L.on = true; flow(L); } L.done = true; C.past.push({ role: 'user', content: text }, { role: 'assistant', content: L.want }); C.past = C.past.slice(-20); const cp = clipBtn('copy', 'Copy', () => { api.send('copy', L.want); cp.replaceChildren(isle.svg('check')); setTimeout(() => cp.replaceChildren(isle.svg('copy')), 1200); }); t.parentNode.append(cp); if (!open) tell('Your answer is here', 5000, 'sparkles'); };
   end(await api.call('run', { job: my, id: 'answer', input: {}, opt: { q: text, past: C.past, who: brains.includes(prefs.brain) ? prefs.brain : 'pc' } }));
 }
 /** Thinking: three dots that rise one after another, the way a friend types. If it takes long because the helper was asleep, it says so. */
@@ -229,6 +232,7 @@ async function start(a, opt) {
   const { b, nt } = working(title, a.ai || a.free ? 'Reading it, on this computer' : '', () => { if (job !== my) return; api.send('stop', my); job = null; isle.live.job = null; isle.refresh(); screenState = 'list'; go(-1); }); lastBusy = { my, nt, b }; isle.live.job = { p: 0.05 };
   const r = await api.call('run', { job: my, id: a.id, input, opt }); if (job !== my) return; job = null; isle.live.job = null; isle.refresh();
   if (r.stopped) { screenState = 'list'; if (!open) tell('Stopped', 1600, 'x'); return go(-1); }
+  if (r.setup === 'ai') return needAi(() => start(a, opt));
   if (r.setup === 'pair') { screenState = 'list'; if (!open) show(false); return go2('settings', 'pair'); }
   if (r.choose) { drill = r.choose; return go(1); }
   if (r.card) { screenState = 'list'; return card(r.card); }
@@ -237,6 +241,9 @@ async function start(a, opt) {
   if (r.brief) { hide(); reset(); return tell(r.note); }
   finish(r, title);
 }
+/** The AI is not here yet. One press fetches it, and then what was asked goes on by itself. */
+async function needAi(again) { const i = await api.call('brain'); list = null; rows = []; seq++; screenState = 'done'; if (!open) tell('This needs the AI. Click to get it.', 6000, 'sparkles'); if (tab !== 'ask') go2('ask'); swap(brainCard(i, again), 1); }
+onReady((c) => { const same = c && (c.isConnected || kept === c); if (same && !job) { if (tab !== 'ask') { kept = null; if (open) go2('ask'); } screenState = 'list'; c.again(); } else if (!open) tell('The AI is ready. Ask away.', 5000, 'sparkles'); });
 /** Reads aloud, and can be stopped at any time. Mote may be closed meanwhile: opening it again shows Stop. */
 function speak(t) {
   const my = (job = Date.now() + Math.random()), end = () => { if (job !== my) return; job = null; isle.live.job = null; isle.refresh(); screenState = 'list'; go(-1); }; screenState = 'busy'; isle.live.job = { p: 0.02 }; working('Reading aloud', 'You can close Mote and keep listening', () => { speechSynthesis.cancel(); end(); }); lastBusy = null; speechSynthesis.cancel();
@@ -264,7 +271,7 @@ function finish(r, title) {
 }
 
 // ---------- Typing and keys ----------
-let typeT, woke = 0; q.oninput = () => { if (tab === 'ask' && !has() && q.value && (prefs.brain ?? 'pc') === 'pc' && Date.now() - woke > 6e5) { woke = Date.now(); api.call('warm', 0); } if (screenState === 'chat') return; clearTimeout(typeT); typeT = setTimeout(() => go(), drill ? 0 : 35); };
+let typeT, woke = 0; q.oninput = () => { if (tab === 'ask' && !has() && q.value && (prefs.brain ?? 'pc') === 'pc' && /\S\s+\S/.test(q.value) && Date.now() - woke > 24e4) { woke = Date.now(); api.call('warm', 0); } if (screenState === 'chat') return; clearTimeout(typeT); typeT = setTimeout(() => go(), drill ? 0 : 35); };
 function back() { if (tab === 'mail') return go2(has() ? 'ask' : 'home'); if (tab === 'mirror' || tab === 'settings' || tab === 'note') return go2('home'); if (tab !== 'ask') return tab === 'clips' && q.value ? (q.value = '', go()) : hide(); if (screenState === 'chat') { if (job) { stopNow?.(); return; } if (q.value) { q.value = ''; return; } screenState = 'list'; return go(-1); } if (job) return hide(); if (drill || screenState !== 'list') { drill = null; q.value = ''; return go(-1); } if (q.value) { q.value = ''; return go(); } if (has()) return reset(); hide(); }
 $('back').onclick = () => { back(); q.focus(); };
 addEventListener('keydown', async (e) => {

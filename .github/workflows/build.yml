@@ -20,6 +20,10 @@ jobs:
         run: |
           mkdir -p bin "$RUNNER_TEMP/ff"; R="$PWD"; cd "$RUNNER_TEMP/ff"; npm init -y > /dev/null; npm i --no-fund --no-audit --ignore-scripts ffmpeg-static@5.3.0 ffprobe-static@3.1.0; node node_modules/ffmpeg-static/install.js
           cp "$(node -p "require('ffmpeg-static').replaceAll('\\\\','/')")" "$(node -p "require('ffprobe-static').path.replaceAll('\\\\','/')")" "$R/bin/"; cp node_modules/ffmpeg-static/LICENSE "$R/bin/FFmpeg-LICENSE.txt"; chmod +x "$R"/bin/ff*; ls -la "$R/bin"
+      - name: Microsoft's runtime, for the parts that need it on a new Windows
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p vc; D="$(ls -d '/c/Program Files/Microsoft Visual Studio'/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC14*.CRT '/c/Program Files (x86)/Microsoft Visual Studio'/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC14*.CRT 2>/dev/null | sort | tail -1)"; cp "$D"/{msvcp140,msvcp140_1,msvcp140_atomic_wait,vcruntime140,vcruntime140_1}.dll vc/; ls -la vc
       - run: npx --yes electron-builder@26.18.0 ${{ runner.os == 'Windows' && '--win' || '--mac' }} --publish never
         env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
       - run: ls -la dist/installers

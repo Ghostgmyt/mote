@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { root, base, isMac, isWin, kindOf, niceSize, tmpFile, outPath, Friendly, ffmpegPath, homeDir, sweep, task } from './util.js';
+import { root, base, isMac, isWin, kindOf, niceSize, tmpFile, outPath, Friendly, ffmpegPath, homeDir, sweep, task, LIGHT } from './util.js';
 import * as host from './host.js';
 import * as ai from './ai.js';
+import * as brain from './brain.js';
 import { all, byId, fitting, kindsOf, score, talking } from './actions/index.js';
 import { source } from './actions/words.js';
 import { addNote, noteFile, password } from './actions/everyday.js';
@@ -53,7 +54,7 @@ let roomT = null; const roomSoon = () => { clearTimeout(roomT); roomT = setTimeo
 /** On Windows, with the island always on, a strip as high as the island is kept free at the top, like the menu bar on a Mac. Windows start below it, so their tabs are never covered. */
 const roomHeight = () => fit(home().bounds.width, home().bounds.height, { size: prefs.size }).h; let strip = null, stripH = 0; function room() {
   const want = isWin && !TEST && prefs.home === 'top' && prefs.stay === 'always' && prefs.room === true && home().id === screen.getPrimaryDisplay().id; const hh = want ? roomHeight() : 0; if (want === !!strip && hh === stripH) return; stripH = hh; if (strip) { strip.stdin.end(); strip = null; } if (!want) return bar();
-  const me = strip = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, 'host/room.ps1'), '-Height', String(roomHeight()), '-OwnPid', String(process.pid)], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] }); me.stderr.on('data', (d) => console.error('room', String(d).slice(0, 300))); me.on('error', () => {}); me.stdin.on('error', () => {}); me.on('exit', () => { if (strip === me) { strip = null; bar(); } }); bar();
+  const me = strip = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, 'host/room.ps1'), '-Height', String(roomHeight()), '-OwnPid', String(process.pid)], { windowsHide: true, env: LIGHT, stdio: ['pipe', 'ignore', 'pipe'] }); me.stderr.on('data', (d) => console.error('room', String(d).slice(0, 300))); me.on('error', () => {}); me.stdin.on('error', () => {}); me.on('exit', () => { if (strip === me) { strip = null; bar(); } }); bar();
 }
 /** While a game or a film fills the screen, Mote's window is taken off the screen altogether. So nothing can open by accident, the shortcuts belong to the game, and Windows can give the game the whole screen, as if Mote were not there. */
 let asideT = null, ringing = 0; const gaming = () => isWin && isle.state().cover === 2;
@@ -102,7 +103,7 @@ function watchPointer() {
   if (!win.isVisible()) return void setTimeout(watchPointer, 400);
   const p = screen.getCursorScreenPoint(), b = win.getBounds(), x = p.x - b.x, y = p.y - b.y;
   const over = hits.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
-  if (over === ignoring && (!TEST || TEST === 'click')) { ignoring = !over; win.setIgnoreMouseEvents(ignoring); }
+  if (over === ignoring && (!TEST || TEST === 'click')) { ignoring = !over; if (over) host.warmUp(); win.setIgnoreMouseEvents(ignoring); }
   if (p.x !== last.x || p.y !== last.y) { last = p; if (x > -700 && x < b.width + 700 && y < b.height + 200) say('pointer', { x, y }); }
   setTimeout(watchPointer, x > -160 && x < b.width + 160 && y < b.height + 160 ? 30 : 90);
 }
@@ -200,7 +201,7 @@ async function runAction({ job, id, input, opt }) {
     const r = await Promise.race([work, halt]); if (r.stopped || ac.signal.aborted) return { stopped: true };
     if (r.undo) { lastUndo = r.undo; r.undo = true; }
     return r;
-  } catch (e) { return e.name === 'AbortError' || ac.signal.aborted ? { stopped: true } : { error: plain(e) }; }
+  } catch (e) { return e.name === 'AbortError' || ac.signal.aborted ? { stopped: true } : { error: plain(e), ...(e.setup ? { setup: e.setup } : {}) }; }
   finally { jobs.delete(job); }
 }
 async function doAction(c, id, input, opt) {
@@ -378,6 +379,7 @@ handle('describe', async (f) => (await Promise.all(f.slice(0, 200).map(describe)
 handle('suggest', suggest); handle('run', runAction); handle('tool', (a) => useTool(a).catch((e) => ({ error: plain(e) })));
 handle('brains', () => ['claude', 'chatgpt'].filter((w) => agents.find(w)));
 handle('mail-ways', () => mail.ways()); handle('mail-link', (a) => (a?.help ? (mail.helpPage(a.address) ? (shell.openExternal(mail.helpPage(a.address)), true) : false) : mail.link({ address: a?.address, pass: a?.pass }))); handle('mail-unlink', () => mail.unlink()); handle('mail-forget', (a) => mail.forget(String(a ?? '')));
+handle('brain', async (o = {}) => { if (o.do === 'get') brain.get(o.kind); else if (o.do === 'stop') await brain.stop(); else if (o.do === 'remove') await brain.remove(); return { ...(await brain.info()), ollama: ai.viaOllama() }; });
 handle('pick', pick); handle('warm', (n) => { ai.warm(+n || 0); return true; });
 on('stop', (job) => jobs.get(job)?.abort());
 on('reveal', (f) => { if (fs.existsSync(f)) shell.showItemInFolder(f); });
@@ -442,14 +444,17 @@ function trayMenu() {
     { type: 'separator' }, { label: 'Quit Mote', role: 'quit' },
   ]));
 }
+/** A game or film fills the screen: the memory and the graphics card are for that now. */
+const calm = () => { ai.rest(); setTimeout(() => { if (gaming()) host.nap(); }, 3000); };
 app.whenReady().then(async () => {
   Object.assign(prefs, readPrefs());
-  isle.begin({ say, prefs, savePrefs, describe, quiet: true, busy: () => ai.rest(), bar: () => { aside(); bar(); } });   // the window asks for its settings as soon as it opens, so they must be there first
+  isle.begin({ say, prefs, savePrefs, describe, quiet: true, busy: calm, bar: () => { aside(); bar(); } });   // the window asks for its settings as soon as it opens, so they must be there first
   session.defaultSession.setPermissionRequestHandler((w, what, cb, d) => cb(w === win?.webContents && !(d.mediaTypes ?? []).includes('audio') && (what === 'media' || (what === 'display-capture' && prefs.look === 'glass'))));   // the camera for the mirror, the picture behind the glass, and nothing else
   // Copy, paste and undo need to exist in a menu on a Mac. Reload, close and the rest of the usual menu have no place in an island.
   Menu.setApplicationMenu(isMac ? Menu.buildFromTemplate([{ label: 'Mote', submenu: [{ role: 'quit', accelerator: '' }] }, { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] }]) : null);
+  brain.begin({ tell: (i) => say('brain', { ...i, ollama: ai.viaOllama() }), busy: gaming, quiet: !!TEST });
   mail.begin(prefs, savePrefs); createWindow(); watchPointer(); host.warmUp(); if (prefs.hideShare || prefs.look === 'glass') win.setContentProtection(true);
-  if (!TEST || process.env.MOTE_LIVE) win.webContents.once('did-finish-load', () => isle.begin({ say, prefs, savePrefs, describe, busy: () => ai.rest(), bar: () => { aside(); bar(); } })); else isle.begin({ say, prefs, savePrefs, describe, quiet: true });
+  if (!TEST || process.env.MOTE_LIVE) win.webContents.once('did-finish-load', () => isle.begin({ say, prefs, savePrefs, describe, busy: calm, bar: () => { aside(); bar(); } })); else isle.begin({ say, prefs, savePrefs, describe, quiet: true });
   const im = nativeImage.createFromPath(path.join(root, isMac ? 'assets/trayTemplate.png' : 'assets/icon.png')); tray = new Tray(im.resize({ width: isMac ? 18 : 32 })); tray.setToolTip('Mote'); trayMenu(); tray.on('click', () => { win.showInactive(); say('toggle'); });
   ready = true; keys(!gaming()); trayMenu();
   for (const t of prefs.timers) armTimer(t);
@@ -465,4 +470,4 @@ let leaving = false;
 app.on('before-quit', (e) => { if (recorder && !leaving) { e.preventDefault(); leaving = true; recorder.p.stdin.write('q'); Promise.race([recorder.done, new Promise((r) => setTimeout(r, 5000))]).then(() => app.quit()); } });
 app.on('second-instance', () => { win?.showInactive(); say('toggle'); });
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => { if (!TEST) sweep(true); globalShortcut.unregisterAll(); strip?.stdin.end(); isle.end(); paper.closePrint(); host.stop(); recorder?.p.stdin.write('q'); });
+app.on('will-quit', () => { if (!TEST) sweep(true); globalShortcut.unregisterAll(); strip?.stdin.end(); isle.end(); paper.closePrint(); host.stop(); brain.sleep(); recorder?.p.stdin.write('q'); });

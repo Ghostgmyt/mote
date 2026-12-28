@@ -1,12 +1,12 @@
 // Starts the small watcher for this system and passes on what it notices. If it stops, it is started again, more slowly each time.
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { isWin, isMac } from './util.js';
+import { isWin, isMac, LIGHT } from './util.js';
 const dir = path.join(import.meta.dirname, 'host').replace('app.asar', 'app.asar.unpacked');
 let child, tell = () => {}, tries = 0, wanted = false, alerts = 'off', timer;
 function begin() {
   if (!wanted || (!isWin && !isMac)) return;
-  const me = child = isWin ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'watch.ps1'), '-OwnPid', String(process.pid), '-Alerts', alerts], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const me = child = isWin ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(dir, 'watch.ps1'), '-OwnPid', String(process.pid), '-Alerts', alerts], { windowsHide: true, env: LIGHT, stdio: ['ignore', 'pipe', 'pipe'] })
     : spawn('osascript', ['-l', 'JavaScript', path.join(dir, 'watch-mac.js')], { stdio: ['ignore', 'pipe', 'pipe'] });
   let buf = '', err = '', t0 = Date.now();
   me.stdout.setEncoding('utf8').on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l.startsWith('{')) try { const m = JSON.parse(l); if (me === child) tell(m); } catch (e) { console.error('watcher line', e.message); } } });
