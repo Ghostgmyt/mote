@@ -73,7 +73,7 @@ export function go(next) {
 }
 let behind = () => null; export const useBehind = (f) => { behind = f; }; glass.listen(() => wake());
 /** The glass look was turned off: stop looking at the screen and take the glass away. */
-export const noGlass = () => glass.stop(true);
+export const noGlass = () => { glass.stop(true); noFrost(); };
 /** At rest it is solid black, like a real notch. It turns to glass within the first bit of growing, and back again in the last bit of shrinking. */
 const part = (now, small) => { const k = Math.min(1, Math.max(0, (now - small - 2) / 26)); return k * k * (3 - 2 * k); };
 /** The pointer is coming: have the picture ready before it arrives. */
@@ -144,6 +144,17 @@ export function glow(color) { if (still.matches) return; const g = $('light-run'
 const panel = $('panel'), fl = $('fl'), fr = $('fr'), lr = $('light-run'), keyl = $('key'); let keyed = -1;
 /** On the black bar a black island can't be seen, so the small one wears a fine line, like the one Apple puts round the iPhone's. It lets go as the island opens. */
 function keyLine(H) { const rm = under(), o = !rm ? 0 : Math.round(100 * Math.max(0, Math.min(1, H <= rm ? (H - rm * 0.7) / (rm * 0.25) : 1 - (H - rm) / 12))) / 100; if (o !== keyed) { keyed = o; keyl.style.opacity = o; keyl.style.visibility = o ? 'visible' : 'hidden'; } }
+/** The small island as frosted glass: 24 by 4 dots of what is behind it, drawn wide, so they melt into a blur. */
+const fro = $('frost'), fx = fro.getContext('2d'), sheet = new ImageData(24, 4); let frosted = false, fo = -1, blendT;
+export function dots(b64) {
+  const s = atob(b64); if (s.length !== 288) return; const to = new Uint8ClampedArray(384); let y = 0; for (let i = 0; i < 96; i++) { const b = s.charCodeAt(i * 3), g = s.charCodeAt(i * 3 + 1), r = s.charCodeAt(i * 3 + 2); to[i * 4] = r; to[i * 4 + 1] = g; to[i * 4 + 2] = b; to[i * 4 + 3] = 255; y += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255; }
+  body.style.setProperty('--veil', (0.34 + 0.3 * Math.min(1, y / 96)).toFixed(2));   // the brighter the page behind, the deeper the glass, so white stays readable
+  const m = (n) => { let r = 0, g = 0, b = 0; for (let k = 0; k < 4; k++) { const i = (k * 24 + n) * 4; r += to[i]; g += to[i + 1]; b += to[i + 2]; } return `rgb(${r >> 2} ${g >> 2} ${b >> 2})`; }; body.style.setProperty('--end', m(23));
+  let n = 0; const from = Uint8ClampedArray.from(sheet.data), first = !frosted; frosted = true; clearInterval(blendT); const step = () => { const k = first || still.matches ? 1 : ++n / 6; for (let i = 0; i < 384; i++) sheet.data[i] = from[i] + (to[i] - from[i]) * k; fx.putImageData(sheet, 0, 0); if (k >= 1) clearInterval(blendT); }; step(); if (!first && !still.matches) blendT = setInterval(step, 40); if (first) wake();
+}
+export const noFrost = () => { frosted = false; fo = -1; fro.style.visibility = 'hidden'; body.classList.remove('frosty'); };
+/** How much of the frost shows: all of it at rest, none once the real glass has taken over. */
+function frost(k) { const o = frosted && live.glass && !live.mac ? Math.round((1 - k) * 100) / 100 : 0; if (o !== fo) { fo = o; fro.style.opacity = o; fro.style.visibility = o > 0 ? 'visible' : 'hidden'; body.classList.toggle('frosty', o > 0.5); } return o; }
 const GAP = 8, floats = () => live.glass && !live.notch.h;
 export const box = () => { if (side()) { const [W, H, , F] = size(), g = floats() && W > 10 ? GAP : 0, c = middle(H), ww = W && Math.max(W, 12) + g; return { x: live.at === 'right' ? SIDE_W - ww : 0, y: c - H / 2 - F, w: ww, h: H + 2 * F }; } const [W, H, , F] = size(); return { x: TOP_W / 2 - W / 2 - F, y: 0, w: W + 2 * F, h: H }; };
 export function draw() {
@@ -152,9 +163,9 @@ export function draw() {
   panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (seen === 'hidden') return; keyLine(H);
   if (floats()) {
     // It hangs from the top edge like the black one. The glass itself is drawn taller, so its upper rim is off the screen and no line shows there. With the bar it is one piece too, down through the see-through bar, so there is no seam.
-    const rm = under(), k = !rm || H > rm + 1 ? glass.draw(x, -48, W, H + 48, R, part(H, live.notch.h || mine.h)) : (glass.visible() && glass.wipe(), 0); fl.style.visibility = fr.style.visibility = 'hidden'; panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`; panel.style.background = `rgb(0 0 0/${(rm ? (glass.ready() ? 0 : Math.max(0, Math.min(1, (H - rm) / 12))) : glass.ready() ? 1 - k : 1).toFixed(3)})`; return;
+    const rm = under(), k = !rm || H > rm + 1 ? glass.draw(x, -48, W, H + 48, R, part(H, live.notch.h || mine.h)) : (glass.visible() && glass.wipe(), 0); fl.style.visibility = fr.style.visibility = 'hidden'; panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`; const s0 = live.notch.h || mine.h, go1 = Math.max(0, Math.min(1, (H - s0) / 12)), fz = frost(glass.ready() ? k : go1); panel.style.background = `rgb(0 0 0/${(rm || fz || (frosted && glass.ready()) ? (glass.ready() ? 0 : go1) : glass.ready() ? 1 - k : 1).toFixed(3)})`; return;
   }
-  panel.style.background = '';
+  if (fo > 0) frost(1); panel.style.background = '';
   panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`;
   const rm = under(), low = rm && H > rm + 3 ? rm - 0.4 : 0, F2 = low ? Math.min(F, (H - rm) / 2) : F;   // the soft curves sit where it leaves the bar
   fl.style.transform = `translate(${(x - 12 + 0.3).toFixed(2)}px,${low}px) scale(${(F2 / 12).toFixed(3)})`; fr.style.transform = `translate(${(x + W - 0.3).toFixed(2)}px,${low}px) scale(${(F2 / 12).toFixed(3)})`;
@@ -164,7 +175,7 @@ function drawSide() {
   const W = Math.max(0, w.x), H = Math.max(0, h.x), right = live.at === 'right', gone = W < 0.4, seen = gone ? 'hidden' : 'visible'; panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (gone) return;
   const gl = floats(), g = gl ? Math.min(GAP, Math.max(0, W - 8) * 0.4) : 0, x = right ? SIDE_W - W - g : g, y = cy.x - H / 2, R = Math.max(0, Math.min(r.x, H / 2, gl ? W / 2 : W)), F = Math.max(0, Math.min(f.x, W / 2)), q = `${R.toFixed(2)}px`;
   panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px)`; panel.style.borderRadius = gl ? q : right ? `${q} 0 0 ${q}` : `0 ${q} ${q} 0`;
-  if (!gl && glass.visible()) glass.wipe(); if (gl) { fl.style.visibility = fr.style.visibility = 'hidden'; const k = glass.draw(x, y, W, H, R, part(W, 42)); if (k && k < 1) wake(); if (mode !== 'lip') panel.style.background = `rgb(0 0 0/${(glass.ready() ? 1 - k : 1).toFixed(3)})`; else panel.style.background = ''; }
+  if (!gl && glass.visible()) glass.wipe(); if (gl) { fl.style.visibility = fr.style.visibility = 'hidden'; const k = glass.draw(x, y, W, H, R, part(W, 42)); if (k && k < 1) wake(); const fz = mode === 'lip' ? frost(1) : frost(glass.ready() ? k : Math.max(0, Math.min(1, (W - 42) / 14))); if (mode !== 'lip') panel.style.background = `rgb(0 0 0/${(fz ? (glass.ready() ? 0 : 1 - fz) : glass.ready() ? 1 - k : 1).toFixed(3)})`; else panel.style.background = ''; }
   else { panel.style.background = ''; const e = right ? SIDE_W - 12 : 0, s = (F / 12).toFixed(3); fl.style.transform = `translate(${e}px,${(y - 12 + 0.3).toFixed(2)}px) scale(${s})`; fr.style.transform = `translate(${e}px,${(y + H - 0.3).toFixed(2)}px) scale(${s})`; }
   if (lr.classList.contains('go')) { lr.style.width = panel.style.width; lr.style.height = panel.style.height; lr.style.transform = panel.style.transform; lr.style.borderRadius = panel.style.borderRadius; }
 }

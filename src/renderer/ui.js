@@ -29,7 +29,8 @@ const selY = sp(0, 0.26), barX = sp(0, 0.6, 0, 0.001); let tall = 120, bar = nul
 let lastHits = '';
 const tellHits = (out) => { const k = out.map((o) => [o.x, o.y, o.w, o.h].map((v) => Math.round(v / 3)).join()).join('|'); if (k !== lastHits) { lastHits = k; api.send('hits', out); } };
 function moveMarks() { if (sel) sel.style.transform = `translateY(${selY.x.toFixed(2)}px)`; if (bar) bar.style.transform = `scaleX(${Math.max(0, barX.x)})`; }
-function layout() { isle.draw(); moveMarks(); tellHits(isle.now() !== 'tucked' ? [isle.box(), isle.bubble()].filter(Boolean) : gripped() ? [{ x: isle.TOP_W / 2 - 250, y: 0, w: 500, h: 8 }] : []); }
+let lastSmall = ''; const tellSmall = () => { const m = isle.now(), b = isle.live.glass && ['compact', 'lip'].includes(m) ? isle.box() : null, k = b ? [b.x, b.y, b.w, b.h].map(Math.round).join() : ''; if (k !== lastSmall) { lastSmall = k; api.send('small', b && m === 'compact' ? b : null); } };
+function layout() { isle.draw(); tellSmall(); moveMarks(); tellHits(isle.now() !== 'tucked' ? [isle.box(), isle.bubble()].filter(Boolean) : gripped() ? [{ x: isle.TOP_W / 2 - 250, y: 0, w: 500, h: 8 }] : []); }
 /** A window that was pulled up to the top of the screen, but not maximised, has its resize handle exactly where people reach for Mote. There, the middle of that strip belongs to Mote, or they would grab the window instead. */
 function gripped() { return top_() && isle.live.cover === 1 && !!isle.live.grip; }
 addEventListener('pointerdown', (e) => { if (!open && !feeding && !e.button && isle.now() === 'tucked' && gripped()) show(); });
@@ -377,7 +378,7 @@ function song(s) {
 const ready = [];   // pictures decoded before they are needed, so opening never waits for them
 let songT, soon = null;
 api.on('cover', (c) => { isle.live.cover = c; if (c === 2 && isle.now() !== 'open') isle.endPeek(); isle.refresh(); });
-api.on('grip', (g) => { isle.live.grip = g; lastHits = ''; wake(); });
+api.on('dots', (d) => isle.dots(d)); api.on('grip', (g) => { isle.live.grip = g; lastHits = ''; wake(); });
 api.on('room', (h) => { if (isle.live.room === h) return; if (open) hide(); isle.live.room = h; isle.resettle(); isle.refresh(); });
 api.on('notch', (n) => { isle.live.notch = n; isle.refit(); isle.refresh(); });
 api.on('alert', (a) => { if (!open) isle.peek([sym('bell'), words(a.title, a.text || a.app), ...(a.eta ? [el('span', 'eta', a.eta)] : [])], { ms: 5200, width: 400 }); });

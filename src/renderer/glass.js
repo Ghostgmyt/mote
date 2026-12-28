@@ -33,18 +33,19 @@ cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); gl = null; 
 /** Gives the shader a picture by hand: used by the tests and the showcase video. */
 export function still(img, o, s) { if (!gl && !setup()) return; off = o; disp = s; gl.bindTexture(gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D)); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); ok = true; shown = 1; fresh = true; last = ''; }
 /** Takes each new picture as it comes. When nothing on the screen changes, none come, and nothing is redrawn. */
+let reader = null;
 async function read(r, st) { for (;;) { const { value, done } = await r.read().catch(() => ({ done: true })); if (done || stream !== st) { value?.close(); return; } frame?.close(); frame = value; fresh = true; ok = true; onReady(); } }
 export async function start(ask) {
   want = true; clearTimeout(idleT); idleT = null; if (stream || starting || Date.now() < tired) return starting;   // after a refusal it waits before asking again, or every move of the mouse would ask
   starting = (async () => {
     try {
       const s = await ask(); if (!s) { tired = Date.now() + 8000; return; } ({ off, disp } = s); const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: s.id, maxFrameRate: 30, maxWidth: 3840, maxHeight: 2400 } } });
-      if (!want) { st.getTracks().forEach((t) => t.stop()); return; } stream = st; const track = st.getVideoTracks()[0]; track.onended = stop; read(new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader(), st);
+      if (!want) { st.getTracks().forEach((t) => t.stop()); return; } stream = st; const track = st.getVideoTracks()[0]; track.onended = stop; reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader(); read(reader, st);
     } catch (e) { tired = Date.now() + 8000; console.info('glass', e.name); } finally { starting = null; }
   })(); return starting;
 }
 /** Stops looking at the screen. The last picture stays on the graphics chip, so the next opening is glass from its first moment, and the new picture follows a blink later. */
-export function stop(forget = false) { want = false; clearTimeout(idleT); idleT = null; stream?.getTracks().forEach((t) => t.stop()); stream = null; if (forget || !painted) { frame?.close(); frame = null; ok = false; painted = false; } shown = 0; last = ''; wipe(); }
+export function stop(forget = false) { want = false; clearTimeout(idleT); idleT = null; reader?.cancel().catch(() => {}); reader = null; stream?.getTracks().forEach((t) => t.stop()); stream = null; if (forget || !painted) { frame?.close(); frame = null; ok = false; painted = false; } shown = 0; last = ''; wipe(); }
 let painted = false;
 let seen = false; const see = (v) => { if (v !== seen) { seen = v; cv.style.visibility = v ? 'visible' : 'hidden'; } }; cv.style.visibility = 'hidden';
 /** Takes the glass off the screen, all of it, at once. Whatever was painted last must never stay behind. */
@@ -60,7 +61,7 @@ export function draw(x, y, w, h, r, part = 1, from = -99) {
  
   const d = devicePixelRatio, W = Math.round(innerWidth * d), H = Math.round(innerHeight * d), key = [x, y, w, h, r, shown, from].map((v) => v.toFixed(2)).join(); if (!fresh && key === last) return shown; last = key;
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; gl.viewport(0, 0, W, H); }
-  if (fresh && frame) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame); gl.generateMipmap(gl.TEXTURE_2D); painted = true; } fresh = false;
+  if (fresh && frame) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame); gl.generateMipmap(gl.TEXTURE_2D); painted = true; frame.close(); frame = null; }   /* it is on the graphics chip now, so the picture itself is put away at once */ fresh = false;
   gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST); const top = Math.max(y - 2, from); gl.scissor(Math.floor((x - 2) * d), Math.floor(H - (y + h + 2) * d), Math.ceil((w + 4) * d), Math.ceil((y + h + 2 - top) * d));
   gl.uniform4f(u.box, x, y, w, h); gl.uniform2f(u.res, W, H); gl.uniform2f(u.off, ...off); gl.uniform2f(u.disp, ...disp); gl.uniform1f(u.rad, r); gl.uniform1f(u.dpr, d); gl.uniform1f(u.on, shown); gl.uniform1f(u.dark, 0.5); gl.uniform1f(u.lid, from > 0 ? from + 7 : -1e4);   /* the black bar above is never part of what the glass shows, or its black would run down into it */ gl.drawArrays(gl.TRIANGLES, 0, 3); return shown;
 }

@@ -199,6 +199,12 @@ function Get-Outlook($days) {
   return @($o)
 }
 
+Add-Type -ReferencedAssemblies System.Drawing @'
+using System; using System.Drawing; using System.Drawing.Drawing2D; using System.Drawing.Imaging; using System.Runtime.InteropServices;
+/// What lies right behind the small island, as 24 by 4 dots. Stretched out again it is a soft blur, so the island looks like frosted glass for almost no work. Mote's own window is left out of it by Windows.
+public static class Peep { public static string Get(int x,int y,int w,int h){ using(var a=new Bitmap(w,h,PixelFormat.Format24bppRgb)) using(var b=new Bitmap(24,4,PixelFormat.Format24bppRgb)){ using(var g=Graphics.FromImage(a)) g.CopyFromScreen(x,y,0,0,new Size(w,h)); using(var g=Graphics.FromImage(b)){ g.InterpolationMode=InterpolationMode.HighQualityBilinear; g.PixelOffsetMode=PixelOffsetMode.HighQuality; g.DrawImage(a,new Rectangle(0,0,24,4)); }
+  var k=b.LockBits(new Rectangle(0,0,24,4),ImageLockMode.ReadOnly,PixelFormat.Format24bppRgb); var o=new byte[288]; for(int r=0;r<4;r++) Marshal.Copy(new IntPtr(k.Scan0.ToInt64()+r*k.Stride),o,r*72,72); b.UnlockBits(k); return Convert.ToBase64String(o); } } }
+'@
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   if (-not $line.Trim()) { continue }
   $m = $line | ConvertFrom-Json
@@ -214,6 +220,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 [System.Windows.Forms.SendKeys]::SendWait('^v'); 'ok' }
       'apps'  { @{ list = @(Get-StartApps | ForEach-Object { @{ name = $_.Name; id = $_.AppID } }) } }
       'appicon' { @{ png = [Ico]::Get($m.key, 96) } }
+      'peep' { @{ dots = [Peep]::Get([int]$m.x, [int]$m.y, [int]$m.w, [int]$m.h) } }
       'tunes' { & (Join-Path $PSScriptRoot 'play.ps1') -Do "$($m.do)" -Name "$($m.name)" -Loose:([bool]$m.loose) -Window ([long]$m.window) }
       'media' { Use-Media $m }
       'vol'   { if ($null -ne $m.to) { [Au]::Set([float]$m.to) }; @{ level = [Au]::Get(); mute = [Au]::Mute() } }

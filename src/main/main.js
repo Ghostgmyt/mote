@@ -344,6 +344,14 @@ const mine = (fn) => (e, a) => { if (!win || win.isDestroyed() || e.sender !== w
 const accent = () => { try { return systemPreferences.getAccentColor().slice(0, 6) || '0a84ff'; } catch { return '0a84ff'; } };
 const on = (ch, fn) => ipcMain.on(ch, (e, a) => { if (win && !win.isDestroyed() && e.sender === win.webContents) fn(a); }), handle = (ch, fn) => ipcMain.handle(ch, mine(fn));
 on('hits', (r) => { hits = r; });
+// ---------- The small island as frosted glass ----------
+// Only while it is small, only with the see-through look, and never while a full-screen app is in front.
+let small = null, peeping = false, dots = ''; on('small', (r) => { const was = JSON.stringify(small); small = r && [r.x, r.y, r.w, r.h].every(Number.isFinite) ? r : null; if (JSON.stringify(small) !== was) peep(); });
+async function peep() {
+  if (!isWin || peeping || !small || prefs.look !== 'glass' || TEST || !win?.isVisible() || isle.state().cover === 2 || home().id !== screen.getPrimaryDisplay().id) return; peeping = true;
+  try { const b = win.getBounds(), r = await host.ask('peep', { x: Math.round(b.x + small.x), y: Math.max(0, Math.round(b.y + small.y)), w: Math.max(8, Math.round(small.w)), h: Math.max(4, Math.round(small.h)) }, 6000); if (r?.dots && r.dots !== dots) { dots = r.dots; say('dots', dots); } } catch {} finally { peeping = false; }
+}
+setInterval(peep, 650);
 on('raise', () => { if (win.isVisible()) { front(); win.moveTop(); } });   // another always-on-top window above it would take its clicks
 on('open', (v) => { setOpen(v).catch(console.error); });
 /** The island was let go somewhere on the side: remember the height, and change edge or screen if the pointer is now nearer another one. */
@@ -380,7 +388,7 @@ handle('home', (v) => { isle.calls.set({ k: 'home', v }); place(); trayMenu(); r
 // Glass has to be left out of screen pictures, or it would see itself, like two mirrors.
 const guard = () => win.setContentProtection(!!prefs.hideShare || (prefs.look === 'glass'));
 handle('share-hidden', async (v) => { const s = await isle.calls.set({ k: 'hideShare', v }); guard(); return s; });
-handle('look', async (v) => { const s = await isle.calls.set({ k: 'look', v }); guard(); if (v === 'glass' && isMac && systemPreferences.getMediaAccessStatus('screen') !== 'granted') askScreen(); return s; });
+handle('look', async (v) => { dots = ''; const s = await isle.calls.set({ k: 'look', v }); guard(); if (v === 'glass' && isMac && systemPreferences.getMediaAccessStatus('screen') !== 'granted') askScreen(); return s; });
 /** A Mac lets an app see the screen only after its owner says so in System Settings. Asking once puts Mote in that list, and the right page opens. */
 function askScreen() { desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }).catch(() => {}); shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'); }
 const screens = new Map();   // asking for the list is slow, so each screen is looked up once
