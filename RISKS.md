@@ -183,3 +183,4 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 21 | A mistyped address is suggested for ever | Each one can be forgotten with the small x | Tested |
 | 22 | The see-through look costs too much while the island is small | It takes 24 by 4 dots of what is behind it, in its own helper, and nothing at all in full-screen apps | Timed: 15 ms each |
 | 23 | Words on the see-through bar vanish on a bright wallpaper | They turn dark | Drawn over a bright and a dark one |
+| 24 | A song that starts in Mote's first seconds is forgotten | The practice drawing now puts back the song that is on at that moment. This was a real bug | Tested |
