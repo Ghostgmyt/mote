@@ -23,7 +23,7 @@ jobs:
       - name: Microsoft's runtime, for the parts that need it on a new Windows
         if: runner.os == 'Windows'
         run: |
-          mkdir -p vc; D="$(ls -d '/c/Program Files/Microsoft Visual Studio'/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC14*.CRT '/c/Program Files (x86)/Microsoft Visual Studio'/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC14*.CRT 2>/dev/null | sort | tail -1)"; cp "$D"/{msvcp140,msvcp140_1,msvcp140_atomic_wait,vcruntime140,vcruntime140_1}.dll vc/; ls -la vc
+          mkdir -p vc; for d in "/c/Program Files/Microsoft Visual Studio"/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC14*.CRT "/c/Program Files (x86)/Microsoft Visual Studio"/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC14*.CRT; do if [ -f "$d/msvcp140_atomic_wait.dll" ]; then echo "$d"; cp "$d"/{msvcp140,msvcp140_1,msvcp140_atomic_wait,vcruntime140,vcruntime140_1}.dll vc/; fi; done; ls -la vc; test -f vc/vcruntime140_1.dll
       - run: npx --yes electron-builder@26.18.0 ${{ runner.os == 'Windows' && '--win' || '--mac' }} --publish never
         env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
       - run: ls -la dist/installers
