@@ -81,12 +81,12 @@ export async function pasteBack(hwnd) {
 
 export async function clipFiles() {
   if (isWin) return (await ask('clipfiles')).list;
-  if (isMac) return osa('POSIX path of (the clipboard as «class furl»)').then((f) => [f], () => []);
+  if (isMac) return osa(`ObjC.import('AppKit'); const l = $.NSPasteboard.generalPasteboard.pasteboardItems, o = []; for (let i = 0; i < l.count; i++) { const s = l.objectAtIndex(i).stringForType('public.file-url'); if (s && !s.isNil()) o.push(ObjC.unwrap($.NSURL.URLWithString(s).path)); } o.join('\\n')`, 'JavaScript').then((t) => t.split('\n').filter(Boolean), () => []);
   return [];
 }
 export async function copyFiles(files) {
   if (isWin) await ask('copyfiles', { files });
-  else await osa(`set the clipboard to (POSIX file ${JSON.stringify(files[0])})`);
+  else await osa(`ObjC.import('AppKit'); const p = $.NSPasteboard.generalPasteboard, a = $.NSMutableArray.alloc.init; for (const f of ${JSON.stringify(files)}) a.addObject($.NSURL.fileURLWithPath(f)); p.clearContents; if (!p.writeObjects(a)) throw new Error('not copied'); 'ok'`, 'JavaScript');
   return true;
 }
 

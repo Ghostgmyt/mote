@@ -36,6 +36,9 @@ jobs:
         if: ${{ runner.os == 'macOS' && !cancelled() }}
         continue-on-error: true
         run: node test/ci.mjs early look5 acts quick press maccheck
+      - name: If it ended by itself, why
+        if: ${{ runner.os == 'macOS' && !cancelled() }}
+        run: for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | grep -iE 'mote|electron' | head -2); do echo "$f"; grep -oE '"symbol":"[^"]*"' "$f" | head -14; done
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with: { name: 'pictures-${{ runner.os }}', path: dist/pictures, if-no-files-found: ignore }

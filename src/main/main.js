@@ -118,11 +118,12 @@ const NAMES = { WINWORD: 'Word', EXCEL: 'Excel', POWERPNT: 'PowerPoint', explore
 const nameOf = (c) => NAMES[c.app] ?? c.app ?? null;
 
 // ---------- Describing what was dropped ----------
+const fileIcon = (f) => app.getFileIcon(f, { size: isMac ? 'normal' : 'large' });   // a Mac has no large one, and asking for it ended Mote on the spot
 async function describe(file) {
   const kind = kindOf(file); if (kind === 'missing') return null;
   const s = await fsp.stat(file); let thumb = null;
   try { if (kind === 'image' || kind === 'video' || kind === 'pdf') thumb = (await nativeImage.createThumbnailFromPath(file, { width: 96, height: 96 })).toDataURL(); } catch {}
-  if (!thumb) try { thumb = (await app.getFileIcon(file, { size: 'large' })).toDataURL(); } catch {}
+  if (!thumb) try { thumb = (await fileIcon(file)).toDataURL(); } catch {}
   return { path: file, name: path.basename(file), kind, size: kind === 'folder' ? 'Folder' : niceSize(s.size), bytes: s.size, thumb, photo: kind === 'image' };
 }
 const icons = JSON.parse(fs.readFileSync(path.join(root, 'assets/icons/icons.json'), 'utf8'));   // Framework7 Icons, MIT. Each one knows its colour.
@@ -385,7 +386,7 @@ on('copy', (t) => clipboard.writeText(String(t)));
 handle('copy-files', (f) => host.copyFiles(f.filter((x) => fs.existsSync(x))).catch((e) => { console.error(e); return false; }));
 handle('paste-back', async (t) => { await clipboard.writeText(t); await setOpen(false); try { await host.pasteBack(ctx.hwnd); return true; } catch { return false; } });
 handle('undo', async () => { const u = lastUndo; lastUndo = null; if (u) for (const [a, b] of u) await fsp.rename(a, b); return true; });
-handle('drag', async (files) => { const f = files.filter((x) => fs.existsSync(x)); if (!f.length) return; let ic = await app.getFileIcon(f[0], { size: 'large' }).catch(() => null); if (!ic || ic.isEmpty()) ic = nativeImage.createFromPath(path.join(root, 'assets/icon.png')).resize({ width: 48 }); pinned = true; win.webContents.startDrag({ file: f[0], files: f, icon: ic }); pinned = false; });
+handle('drag', async (files) => { const f = files.filter((x) => fs.existsSync(x)); if (!f.length) return; let ic = await fileIcon(f[0]).catch(() => null); if (!ic || ic.isEmpty()) ic = nativeImage.createFromPath(path.join(root, 'assets/icon.png')).resize({ width: 48 }); pinned = true; win.webContents.startDrag({ file: f[0], files: f, icon: ic }); pinned = false; });
 handle('hello', () => { const fresh = up?.works() ?? null; const met = prefs.met; prefs.met = true; savePrefs(); return { met, fresh, mac: isMac, screenOk: !isMac || systemPreferences.getMediaAccessStatus('screen') === 'granted', accent: accent(), timers: prefs.timers, side: prefs.side, y: prefs.y, home: prefs.home, bar: isMac && prefs.home === 'top' ? home().workArea.y - home().bounds.y : 0, screen: [home().bounds.width, home().bounds.height], song: isle.state().song, front: isle.state().front, cover: isle.state().cover, grip: isle.state().grip, held: isle.state().held, room: strip && !gaming() ? roomHeight() : 0, icons: icons, settings: isle.settings() }; });
 for (const [ch, fn] of Object.entries(isle.calls)) handle(ch, ch === 'set' ? async (a) => { const r = await fn(a); room(); return r; } : fn);
 /** The mirror. The camera is only on while it is showing, and nothing is ever saved or sent. */
