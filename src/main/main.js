@@ -57,16 +57,11 @@ function settleBar(at) {
   if (barWin && !barWin.isDestroyed()) { const b = barWin.getBounds(); if (Math.abs(b.x - at.x) > 1 || Math.abs(b.y - at.y) > 1 || Math.abs(b.width - at.width) > 2 || Math.abs(b.height - at.height) > 4) barWin.setBounds(at); }
   if (win && !win.isDestroyed() && prefs.home === 'top' && Math.abs(win.getBounds().y - home().bounds.y) > 1) place();
 }
-/** Whether the wallpaper is bright along its top, behind a see-through bar, so the words there can be dark. Windows keeps a ready copy of the picture. */
-let paperAt = '', paperLight = false; function wallLight(b) {
-  if (!isWin) return false; const f = path.join(app.getPath('appData'), 'Microsoft/Windows/Themes/TranscodedWallpaper'); let k; try { const s = fs.statSync(f); k = `${s.mtimeMs}|${s.size}|${b.width}x${b.height}`; } catch { return false; } if (k === paperAt) return paperLight; paperAt = k;
-  try { const im = nativeImage.createFromBuffer(fs.readFileSync(f)), z = im.getSize(); if (im.isEmpty()) return paperLight = false; const sc = Math.max(b.width / z.width, b.height / z.height), cut = Math.max(0, (z.height - b.height / sc) / 2), t = im.crop({ x: 0, y: Math.round(cut), width: z.width, height: Math.max(1, Math.round(34 / sc)) }).resize({ width: 48, height: 2 }).toBitmap(); let y = 0; for (let i = 0; i < t.length; i += 4) y += (0.0722 * t[i] + 0.7152 * t[i + 1] + 0.2126 * t[i + 2]) / 255; paperLight = y / (t.length / 4) > 0.62; } catch { paperLight = false; } return paperLight;
-}
 let barWin = null, told = 0, barT = null, hiddenByHand = false; function bar() {
   const down = strip ? roomHeight() : 0; if (down !== told) { told = down; say('room', down); }
-  if (!strip && !(TEST && process.env.MOTE_BAR)) { barWin?.destroy(); barWin = null; return; } const b = home().bounds, h = roomHeight(), at = { x: b.x, y: b.y, width: b.width, height: h + 11 }, tell = () => { if (barWin && !barWin.isDestroyed()) barWin.webContents.send('bar', { app: isle.state().front, h, clear: prefs.look === 'glass', light: prefs.look === 'glass' && wallLight(b) }); };
+  if (!strip && !(TEST && process.env.MOTE_BAR)) { barWin?.destroy(); barWin = null; return; } const b = home().bounds, h = roomHeight(), at = { x: b.x, y: b.y, width: b.width, height: h + 11 }, tell = () => { if (barWin && !barWin.isDestroyed()) barWin.webContents.send('bar', { app: isle.state().front, h, clear: prefs.look === 'glass' }); };
   if (!barWin || barWin.isDestroyed()) { const w = barWin = new BrowserWindow({ ...at, show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, thickFrame: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: false, alwaysOnTop: true, title: 'Mote bar', webPreferences: { preload: view('preload.cjs'), sandbox: true, contextIsolation: true, spellcheck: false } }); w.setIgnoreMouseEvents(true); w.setAlwaysOnTop(true, 'pop-up-menu'); w.webContents.on('will-navigate', (e) => e.preventDefault()); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.loadFile(view('bar.html')); w.webContents.once('did-finish-load', () => { w.ready = true; bar(); }); return; }
-  if (!barWin.ready) return; settleBar(at); for (const ms of [250, 900, 2500]) setTimeout(() => settleBar(at), ms); tell(); if (isle.state().cover === 2) { if (barWin.isVisible()) barWin.hide(); } else if (!barWin.isVisible() && win?.isVisible()) { barWin.showInactive(); barWin.setAlwaysOnTop(true, 'pop-up-menu'); win.moveTop(); } else if (!barWin.isVisible() && !hiddenByHand) { clearTimeout(barT); barT = setTimeout(bar, 400); }   // Mote's own window was not there yet: try again in a moment
+  if (!barWin.ready) return; barWin.setContentProtection(prefs.look === 'glass' || !!prefs.hideShare); settleBar(at); for (const ms of [250, 900, 2500]) setTimeout(() => settleBar(at), ms); tell(); if (isle.state().cover === 2) { if (barWin.isVisible()) barWin.hide(); } else if (!barWin.isVisible() && win?.isVisible()) { barWin.showInactive(); barWin.setAlwaysOnTop(true, 'pop-up-menu'); win.moveTop(); setTimeout(() => peepBar(true), 60); } else if (!barWin.isVisible() && !hiddenByHand) { clearTimeout(barT); barT = setTimeout(bar, 400); }   // Mote's own window was not there yet: try again in a moment
 }
 function createWindow() {
   // acceptFirstMouse: a Mac throws away the first click on any window that is not in front, and Mote never is, so without this nothing on it could be pressed.
@@ -352,6 +347,12 @@ async function peep() {
   try { const b = win.getBounds(), r = await host.ask('peep', { x: Math.round(b.x + small.x), y: Math.max(0, Math.round(b.y + small.y)), w: Math.max(8, Math.round(small.w)), h: Math.max(4, Math.round(small.h)) }, 6000); if (r?.dots && r.dots !== dots) { dots = r.dots; say('dots', dots); } } catch {} finally { peeping = false; }
 }
 setInterval(peep, 650);
+/** The same for the long bar. Only the wallpaper is behind it, so now and then is enough. The bar itself is kept out of the picture, or it would grow darker and darker. */
+let barDots = '', barBusy = false; async function peepBar(again) {
+  if (!isWin || TEST || barBusy || !strip || prefs.look !== 'glass' || !barWin || barWin.isDestroyed() || !barWin.isVisible() || isle.state().cover === 2) return; barBusy = true;
+  try { const b = home().bounds, r = await host.ask('peep', { x: b.x, y: b.y, w: b.width, h: roomHeight() }, 6000); if (r?.dots && (again || r.dots !== barDots) && barWin && !barWin.isDestroyed()) { barDots = r.dots; barWin.webContents.send('bar', { dots: barDots }); } } catch {} finally { barBusy = false; }
+}
+setInterval(peepBar, 2500);
 on('raise', () => { if (win.isVisible()) { front(); win.moveTop(); } });   // another always-on-top window above it would take its clicks
 on('open', (v) => { setOpen(v).catch(console.error); });
 /** The island was let go somewhere on the side: remember the height, and change edge or screen if the pointer is now nearer another one. */
