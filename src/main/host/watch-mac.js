@@ -36,7 +36,7 @@ function run() {
       if (down && said < 2 && drag.changeCount !== dc) { const p = $.NSEvent.mouseLocation, f = $.NSScreen.screens.objectAtIndex(0).frame.size, y = f.height - p.y, to = y < 170 && Math.abs(p.x - f.width / 2) < f.width * 0.3 ? 2 : y < f.height * 0.6 ? 1 : 0; if (to > said) { said = to; say({ t: 'drag', on: to }); } }
     } catch (e) {}
     if (n % 7 === 0) try { const c = pb.changeCount; if (c !== clip) { clip = c; const ty = ObjC.deepUnwrap(pb.types) || []; say({ t: 'clip', secret: ty.some((x) => SECRET.includes(x)) }); } } catch (e) {}
-    if (n % 16 === 0 && Req) try { song(); } catch (e) {}
+    if (n % 6 === 0 && Req) try { song(); } catch (e) {}
     if (n % 16 === 8) try { const c = covered(); if (c !== cover) { cover = c; say({ t: 'cover', level: c }); } } catch (e) {}
     if (n % 25 === 0) try { const now = running(); for (const p in apps) if (!now[p]) say({ t: 'closed', exe: p, id: '', name: apps[p], title: apps[p] }); apps = now; } catch (e) {}
     if (n % 40 === 0 && $.getppid && $.getppid() === 1) return;   // Mote has gone, so stop too

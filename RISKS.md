@@ -156,3 +156,15 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 1 | The small island looks stubby or too thick on some screens | Its size follows the screen, with the proportions of a MacBook's notch (185 by 32) | Drawn on five screen shapes |
 | 2 | Glass stays behind after switching to black | It is wiped whenever it is not wanted. This was a real bug | Tested |
 | 3 | The pause button waits for the computer | It changes at once, and goes back to the truth if the music does not follow | Tested |
+
+## Glass, room, side and Mac (28 December)
+| # | What could happen | Protection | Status |
+|---|---|---|---|
+| 1 | The island opens black and then turns to glass | How much glass shows follows its size, and the last picture is kept ready. This was a real bug | Tested right after the start, again, and after a long rest |
+| 2 | Words jump sideways when a tab opens | Nothing inside a sliding page is placed from outside it. This was a real bug | Tested: every word followed through 64 changes of tab |
+| 3 | A label vanishes when it is pointed at | Tested on 234 buttons in both looks | Tested |
+| 4 | The strip for the island stays empty and looks odd | It is a slim black bar now, with the app, battery and time | Tried on the real screen: windows move below it and back |
+| 5 | Explorer restarts and forgets the strip | It is asked for again | Guarded |
+| 6 | Mote.app cannot be made on a Mac | Anything half made is removed and Mote opens without it | Rehearsed with stand-ins for Apple's tools |
+| 7 | A key meant for another app closes or reloads the island | That menu is gone, and only Quit ends Mote | Guarded |
+| 8 | Mac parts are missing | All of them were really downloaded for an M1 | Tested, not run on a Mac |

@@ -4,7 +4,7 @@ An island at the top of your screen, for Windows and Mac. It shows your music, y
 
 ## Open it
 - **Windows:** double-click `Open Mote.cmd`.
-- **Mac:** open Terminal, type `bash ` with a space after it, drag `Open Mote.command` onto the window and press Return. The first time it fetches the Mac parts into this folder (about 350 MB). To test every part, do the same with `Check Mote.command`; it writes a report to your Desktop.
+- **Mac:** open Terminal, type `bash ` with a space after it, drag `Open Mote.command` onto the window and press Return. The first time it fetches the Mac parts into this folder (about 350 MB) and makes **Mote.app** there. After that, just double-click Mote. To test every part, do the same with `Check Mote.command`; it writes a report to your Desktop.
 
 ## Use it
 - Rest your pointer on the top middle edge of the screen. Move away and it leaves.

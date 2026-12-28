@@ -16,7 +16,9 @@ public static class Ico {
   [DllImport("gdi32.dll")] static extern int GetDIBits(IntPtr d, IntPtr b, uint s, uint n, [Out] byte[] p, ref BI i, uint u);
   public static string Get(string id, int n){ F f; SHCreateItemFromParsingName("shell:AppsFolder\\"+id,IntPtr.Zero,typeof(F).GUID,out f); IntPtr h; SZ z; z.X=n; z.Y=n; if(f.GetImage(z,4,out h)!=0||h==IntPtr.Zero) return null;
     try { var i=new BI(); i.Size=40; i.W=n; i.H=-n; i.P=1; i.Bits=32; var p=new byte[n*n*4]; IntPtr d=GetDC(IntPtr.Zero); try { if(GetDIBits(d,h,0,(uint)n,p,ref i,0)==0) return null; } finally { ReleaseDC(IntPtr.Zero,d); }
-      using(var b=new Bitmap(n,n,PixelFormat.Format32bppPArgb)){ var k=b.LockBits(new Rectangle(0,0,n,n),ImageLockMode.WriteOnly,PixelFormat.Format32bppPArgb); Marshal.Copy(p,0,k.Scan0,p.Length); b.UnlockBits(k); using(var m=new MemoryStream()){ b.Save(m,ImageFormat.Png); return Convert.ToBase64String(m.ToArray()); } } } finally { DeleteObject(h); } }
+      // Some icons come with their see-through pixels already mixed in, others not. A colour stronger than its own opacity gives the second kind away. Read wrongly, the edge gets a pale fringe.
+      var kind=PixelFormat.Format32bppPArgb; for(int q=0;q<p.Length;q+=4) if(p[q]>p[q+3]||p[q+1]>p[q+3]||p[q+2]>p[q+3]){ kind=PixelFormat.Format32bppArgb; break; }
+      using(var b=new Bitmap(n,n,kind)){ var k=b.LockBits(new Rectangle(0,0,n,n),ImageLockMode.WriteOnly,kind); Marshal.Copy(p,0,k.Scan0,p.Length); b.UnlockBits(k); using(var m=new MemoryStream()){ b.Save(m,ImageFormat.Png); return Convert.ToBase64String(m.ToArray()); } } } finally { DeleteObject(h); } }
 }
 '@
 Add-Type @'

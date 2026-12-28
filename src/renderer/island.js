@@ -66,7 +66,9 @@ export function go(next) {
 }
 let behind = () => null; export const useBehind = (f) => { behind = f; }; glass.listen(() => wake());
 /** The glass look was turned off: stop looking at the screen and take the glass away. */
-export const noGlass = () => glass.stop();
+export const noGlass = () => glass.stop(true);
+/** At rest it is solid black, like a real notch. It turns to glass within the first bit of growing, and back again in the last bit of shrinking. */
+const part = (now, small) => { const k = Math.min(1, Math.max(0, (now - small - 2) / 26)); return k * k * (3 - 2 * k); };
 /** The pointer is coming: have the picture ready before it arrives. */
 export const expect = () => { if (live.glass && live.cover !== 2 && isSmall()) { glass.start(behind); glass.pause(); } };
 export const rest = () => { if (mode !== 'peek') go(restMode()); };
@@ -126,8 +128,7 @@ export function draw() {
   panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (seen === 'hidden') return;
   if (floats()) {
     // It hangs from the top edge like the black one. The glass itself is drawn taller, so its upper rim is off the screen and no line shows there.
-    const big = ['open', 'zones', 'peek'].includes(mode), k = big || glass.amount() ? glass.draw(x, -48, W, H + 48, R, big) : (glass.visible() && glass.wipe(), 0); if (k && k < 1) wake();
-    fl.style.visibility = fr.style.visibility = 'hidden'; panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`; panel.style.background = `rgb(0 0 0/${(glass.ready() ? 1 - k : 1).toFixed(3)})`; return;
+    const k = glass.draw(x, -48, W, H + 48, R, part(H, live.notch.h || mine.h)); fl.style.visibility = fr.style.visibility = 'hidden'; panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`; panel.style.background = `rgb(0 0 0/${(glass.ready() ? 1 - k : 1).toFixed(3)})`; return;
   }
   panel.style.background = '';
   panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`;
@@ -138,7 +139,7 @@ function drawSide() {
   const W = Math.max(0, w.x), H = Math.max(0, h.x), right = live.at === 'right', gone = W < 0.4, seen = gone ? 'hidden' : 'visible'; panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (gone) return;
   const gl = floats(), g = gl ? Math.min(GAP, Math.max(0, W - 8) * 0.4) : 0, x = right ? SIDE_W - W - g : g, y = cy.x - H / 2, R = Math.max(0, Math.min(r.x, H / 2, gl ? W / 2 : W)), F = Math.max(0, Math.min(f.x, W / 2)), q = `${R.toFixed(2)}px`;
   panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px)`; panel.style.borderRadius = gl ? q : right ? `${q} 0 0 ${q}` : `0 ${q} ${q} 0`;
-  if (!gl && glass.visible()) glass.wipe(); if (gl) { fl.style.visibility = fr.style.visibility = 'hidden'; const big = ['open', 'zones', 'peek'].includes(mode), k = big || glass.amount() ? glass.draw(x, y, W, H, R, big) : (glass.visible() && glass.wipe(), 0); if (k && k < 1) wake(); if (mode !== 'lip') panel.style.background = `rgb(0 0 0/${(glass.ready() ? 1 - k : 1).toFixed(3)})`; else panel.style.background = ''; }
+  if (!gl && glass.visible()) glass.wipe(); if (gl) { fl.style.visibility = fr.style.visibility = 'hidden'; const k = glass.draw(x, y, W, H, R, part(W, 42)); if (k && k < 1) wake(); if (mode !== 'lip') panel.style.background = `rgb(0 0 0/${(glass.ready() ? 1 - k : 1).toFixed(3)})`; else panel.style.background = ''; }
   else { panel.style.background = ''; const e = right ? SIDE_W - 12 : 0, s = (F / 12).toFixed(3); fl.style.transform = `translate(${e}px,${(y - 12 + 0.3).toFixed(2)}px) scale(${s})`; fr.style.transform = `translate(${e}px,${(y + H - 0.3).toFixed(2)}px) scale(${s})`; }
   if (lr.classList.contains('go')) { lr.style.width = panel.style.width; lr.style.height = panel.style.height; lr.style.transform = panel.style.transform; lr.style.borderRadius = panel.style.borderRadius; }
 }

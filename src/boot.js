@@ -3,6 +3,10 @@ import { app } from 'electron';
 import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
 // First of all, before anything can go wrong: a surprise is written down, and never shown as a window with program code in it.
 process.on('uncaughtException', (e) => console.error('uncaught', e)); process.on('unhandledRejection', (e) => console.error('unhandled', e));
+// Rehearsing the Mac on another computer: every Mac branch runs, and whatever only exists on a Mac simply is not there. For tests only.
+if (process.env.MOTE_TEST && process.env.MOTE_AS === 'mac') { await import('sharp'); Object.defineProperty(process, 'platform', { value: 'darwin' }); const { systemPreferences: s } = await import('electron'); s.askForMediaAccess ??= async () => true; s.subscribeNotification ??= () => 0; const g = s.getMediaAccessStatus.bind(s); s.getMediaAccessStatus = (k) => (k === 'screen' ? process.env.MOTE_SCREEN ?? 'denied' : g(k)); }
+// An app opened from the Finder does not know where people keep their command-line tools.
+if (process.platform === 'darwin') process.env.PATH = [...new Set([...(process.env.PATH ?? '').split(':'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin', ...['.local/bin', '.claude/local', '.npm-global/bin', '.bun/bin'].map((d) => `${process.env.HOME}/${d}`)])].filter(Boolean).join(':');
 const base = path.resolve(import.meta.dirname, '..'); process.env.MOTE_BASE = base;
 if (!app.isPackaged && process.env.MOTE_PROFILE) app.setPath('userData', process.env.MOTE_PROFILE);   // a test may keep its things somewhere else
 const { choose } = await import('./main/update.js');

@@ -1,6 +1,6 @@
 // Home: one calm row of the things people look for most. The song, the day, the weather, a mirror and the shelf.
 // It is built once and then only its words and pictures change, so nothing is ever swapped out from under a finger.
-import { svg, clock, live } from './island.js';
+import { svg, clock, live, side } from './island.js';
 import { el, round, posNow, press } from './panes.js';
 const api = window.mote;
 
@@ -28,7 +28,7 @@ function build() {
   const say = (what) => () => press(what), ctl = el('div', 'h-ctl'); p.prev = round('skip-back', 'Previous', say('prev')); p.pp = round('play', 'Play', say('toggle')); p.next = round('skip-forward', 'Next', say('next')); ctl.append(p.prev, p.pp, p.next); p.ctl = ctl;
   const st = el('div', 'txt'); st.append(p.title, p.by, p.pro, ctl); p.song.append(p.cov, st);
   // the day
-  p.day = tap('h-day', 'Today', () => ui.go('today')); p.strip = el('div', 'h-strip'); p.ev = el('div', 'h-ev'); p.add = el('button', 'h-link', 'Set a timer'); p.add.prepend(svg('plus')); p.add.onclick = (e) => { e.stopPropagation(); ui.timer(); }; p.day.append(p.strip, p.ev, p.add);
+  p.day = tap('h-day', 'Today', () => ui.go('today')); p.strip = el('div', 'h-strip'); p.ev = el('div', 'h-ev'); p.add = el('button', 'h-link', 'Set a timer'); p.add.prepend(svg('plus')); p.add.onclick = (e) => { e.stopPropagation(); ui.timer(); }; p.ev2 = el('div', 'h-ev more'); p.day.append(p.strip, p.ev, p.ev2, p.add);
   // the weather
   p.sky = tap('h-sky', 'Weather', () => ui.go('settings', 'city')); p.city = el('small', 'cut'); p.deg = el('div', 'h-deg'); p.pic = el('i'); p.temp = el('b'); p.deg.append(p.pic, p.temp); p.word = el('span', 'cut'); p.range = el('small'); p.sky.append(p.city, p.deg, p.word, p.range);
   // the mirror looks like a mirror, and the shelf shows what is on it
@@ -41,9 +41,12 @@ function song() {
   p.song.style.setProperty('--tint', s?.tint ?? '#e8e8ed'); p.song.classList.toggle('quiet', !s); p.badge.hidden = !s?.icon; put(p.title, s ? s.title : 'Nothing playing'); put(p.by, s ? s.artist || s.app || '' : p.player ? `Open ${p.player}` : 'Play something, anywhere');
   if (p.playing !== !!s?.playing) { p.playing = !!s?.playing; p.pp.replaceChildren(svg(p.playing ? 'pause' : 'play')); p.pp.title = p.playing ? 'Pause' : 'Play'; p.pp.setAttribute('aria-label', p.pp.title); } p.prev.disabled = s?.prev === false; p.next.disabled = s?.next === false; p.ctl.hidden = !s; p.pro.hidden = !s?.dur;
 }
+/** On the side there is room for the whole week, with the month and the time above it. */
+function week(d) { const h = el('div', 'h-head'), g = el('div', 'h-week'), first = (new Intl.Locale(navigator.language).getWeekInfo?.().firstDay ?? 1) % 7, back = (d.getDay() - first + 7) % 7; h.append(el('b', '', d.toLocaleDateString([], { month: 'long' })), el('span', '', hm(d))); for (let i = -back; i < 7 - back; i++) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i), u = el('u', i < 0 ? 'past' : i ? '' : 'here'); u.append(el('small', '', x.toLocaleDateString([], { weekday: 'narrow' })), el('s', '', String(x.getDate()))); g.append(u); } return [h, g]; }
 let dayAt = '';
 function day() {
-  const p = parts, d = new Date(), k = d.toDateString(); if (dayAt !== k || !p.strip.childElementCount) { dayAt = k; const l = [el('b', '', d.toLocaleDateString([], { month: 'short' }))]; for (let i = -2; i <= 2; i++) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i), c = el('span', i ? '' : 'on', String(x.getDate())); if (!i) c.dataset.d = x.toLocaleDateString([], { weekday: 'short' }); l.push(c); } p.strip.replaceChildren(...l); }
+  const p = parts, d = new Date(), k = `${d.toDateString()}${side()}`, e0 = () => (now.soon && now.soon.end > Date.now() ? now.soon : null); if (dayAt !== k || !p.strip.childElementCount) { dayAt = k; const l = [el('b', '', d.toLocaleDateString([], { month: 'short' }))]; for (let i = -2; i <= 2; i++) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i), c = el('span', i ? '' : 'on', String(x.getDate())); if (!i) c.dataset.d = x.toLocaleDateString([], { weekday: 'short' }); l.push(c); } p.strip.replaceChildren(...(side() ? week(d) : l)); }
+  if (side()) put(p.strip.querySelector('.h-head span') ?? p.strip, hm(d)); { const n = now.events?.filter((x) => !x.allDay && x.start > Date.now() && x.id !== e0()?.id)[0], on = !!n && side(); p.ev2.className = `h-ev more${on ? ' event' : ''}`; if (on) { if (!p.ev2.childElementCount) p.ev2.append(el('b', 'cut'), el('span')); put(p.ev2.firstChild, n.title); put(p.ev2.lastChild, hm(n.start)); } }
   const t = now.timers.filter((x) => x.end > Date.now()).sort((a, b) => a.end - b.end)[0], e = now.soon && now.soon.end > Date.now() ? now.soon : null, m = e ? Math.ceil((e.start - Date.now()) / 6e4) : 0, what = t ? 'timer' : e ? 'event' : 'free'; if (p.what !== what) { p.what = what; p.ev.className = `h-ev ${what}`; p.ev.replaceChildren(el('b', 'cut'), el('span')); p.ev.firstChild.dir = 'auto'; }
   const [a, b] = p.ev.children; put(a, t ? t.label || 'Timer' : e ? e.title : 'Nothing planned'); put(b, t ? clock(t.end - Date.now()) : e ? (m <= 0 ? 'Now' : m < 60 ? `in ${m} min` : hm(e.start)) : '');
 }

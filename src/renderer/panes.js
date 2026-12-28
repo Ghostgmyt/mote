@@ -89,14 +89,14 @@ async function settings(pane) {
   g.append(line('Where Mote lives', '', seg(s, 'home', [['top', 'Top'], ['side', 'Side']])));
   g.append(line('Show it', s.stay === 'always' ? 'Stays in place, except over full-screen apps.' : 'Slides away until you need it.', seg(s, 'stay', [['always', 'Always'], ['auto', 'Auto-hide']])));
   if (s.home === 'top' && s.stay === 'always') g.append(line('Size', 'Fits itself to your screen, with the proportions of a MacBook’s.', seg(s, 'size', [['slim', 'Slim'], ['fit', 'Fit'], ['big', 'Big']])));
-  if (s.home === 'top') g.append(line('Look', s.look === 'glass' ? (s.mac ? 'Needs Screen Recording permission. It does not appear in screenshots or recordings.' : 'Bends what is behind it. It does not appear in screenshots or recordings.') : '', seg(s, 'look', [['black', 'Black'], ['glass', 'Liquid glass']])));
+  if (s.home === 'top') g.append(line('Look', s.look === 'glass' ? (s.mac && !s.screenOk ? 'Turn on Mote in the list that opened, then quit Mote and open it again.' : 'Bends what is behind it. It does not appear in screenshots or recordings.') : '', seg(s, 'look', [['black', 'Black'], ['glass', 'Liquid glass']])));
   g.append(line('Lyrics', 'Found on LRCLIB, a free library. Only the song name, artist and length are sent.', onoff(s, 'lyrics', 'Lyrics')));
   if (s.lyrics && s.home === 'top') g.append(line('Sing along in the small island', 'Shows each line as it is sung.', onoff(s, 'verse', 'Sing along in the small island')));
   g.append(line('Go away by itself', 'Leaves a moment after your pointer does. It waits while you type or read an answer.', onoff(s, 'leave', 'Go away by itself')));
   g.append(line('Weather', s.weather ? 'From Open-Meteo, a free service. Only the city is sent, never where you really are.' : '', onoff(s, 'weather', 'Weather')));
   if (s.weather) g.append(cityLine(s));
   if (s.home === 'top') g.append(line('Open when I rest the pointer at the top', '', onoff(s, 'hover', 'Open when I rest the pointer at the top')));
-  if (!s.mac && s.home === 'top' && s.stay === 'always') g.append(line('Make room for it, like a Mac', 'Your windows start just below the island, so it never covers their tabs.', onoff(s, 'room', 'Make room for it, like a Mac')));
+  if (!s.mac && s.home === 'top' && s.stay === 'always') g.append(line('Make room for it, like a Mac', 'A slim black bar beside the island, with your app, the battery and the time. Your windows start below it, so their tabs are never covered.', onoff(s, 'room', 'Make room for it, like a Mac')));
   if (!s.mac) {
     g.append(line('Alerts in the island', { off: 'Notifications are not read.', phone: 'Only what Phone Link passes on from your phone.', apps: 'Only the apps you choose.', all: 'Every app.' }[s.alerts], seg(s, 'alerts', [['off', 'Off'], ['phone', 'Phone'], ['apps', 'Choose'], ['all', 'All']])));
     if (s.alerts !== 'off' && s.muted) g.append(line('Notifications are off in Windows', 'Nothing can arrive until you turn them on there.', btn('Open Windows settings', () => { api.call('alert-settings'); ui.hide(); })));

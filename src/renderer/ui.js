@@ -56,7 +56,7 @@ let kept = null; const keeps = () => ['busy', 'done', 'chat'].includes(screenSta
 function go2(id, arg) {
   if (tab === 'ask') kept = keeps() ? viewBox.firstElementChild : null;
   const from = TABS.findIndex((t) => t[0] === tab), to = TABS.findIndex((t) => t[0] === id), dir = Math.sign(to - from); if (tab !== id) { leave(); if (usesList() || id === 'clips') { q.value = ''; } }
-  if (id !== 'ask') drill = null; tab = id; inner.dataset.tab = id; drawTabs(); mood(); const a = id === 'ask'; showField(); held.hidden = !a || !has(); viewBox.hidden = !usesList(); $('pane').hidden = usesList() || id === 'home'; $('home').hidden = id !== 'home'; paintHome(); hint(); if (id === 'home') { home1.fresh(); if (dir) anim($('home'), { opacity: 0, transform: `translateX(${dir * 14}px)` }, 300); isle.beat(); } else if (usesList()) { if (id === 'ask' && keeps() && kept) { if (viewBox.firstElementChild !== kept) viewBox.replaceChildren(kept); if (dir) anim(kept, { opacity: 0, transform: `translateX(${dir * 14}px)` }, 300); } else { list = null; go(dir); } if (!glance) q.focus({ preventScroll: true }); } else pane(arg, dir);
+  if (id !== 'ask') drill = null; tab = id; inner.dataset.tab = id; drawTabs(); mood(); const a = id === 'ask'; showField(); held.hidden = !a || !has(); $('under').hidden = id !== 'clips'; viewBox.hidden = !usesList(); $('pane').hidden = usesList() || id === 'home'; $('home').hidden = id !== 'home'; paintHome(); hint(); if (id === 'home') { home1.fresh(); if (dir) anim($('home'), { opacity: 0, transform: `translateX(${dir * 14}px)` }, 300); isle.beat(); } else if (usesList()) { if (id === 'ask' && keeps() && kept) { if (viewBox.firstElementChild !== kept) viewBox.replaceChildren(kept); if (dir) anim(kept, { opacity: 0, transform: `translateX(${dir * 14}px)` }, 300); } else { list = null; go(dir); } if (!glance) q.focus({ preventScroll: true }); } else pane(arg, dir);
 }
 let paneSeq = 0;
 const mine = { claude: (p) => claudePane(p), send: (p) => sendPane(p), mirror: (p) => home1.mirror(p, onLeave), mail: async (p) => { const off = await mailPane(p, { input, items, ui: { pin, run: (id, inp, opt) => quiet(id, inp, opt, () => {}), tab: (t, a) => go2(t, a), clear: () => { input = {}; items = []; hold(); go2('mail'); }, pick: async () => { const f = await api.call('pick'); if (f) { const was = tab; await give({ files: f }, { eat: false }); tab = was; go2('mail'); } }, sent: (t, flew) => { if (flew) isle.glow('#30d158'); reset(false); hide(); tell(t, 3600, flew ? 'check' : 'envelope'); } } }); onLeave(off); } };
@@ -135,14 +135,14 @@ async function go(dir = 0) {
   if (!dir && old.size && !still.matches) for (const e of box.querySelectorAll('.row')) { const was = old.get(e.dataset.id), now = e.getBoundingClientRect().top; if (was == null) anim(e, { opacity: 0, transform: 'translateY(6px)' }, 200); else if (Math.abs(was - now) > 1) anim(e, { opacity: 1, transform: `translateY(${was - now}px)` }); }
 }
 /** Home. Typing there goes straight to Ask, so nobody has to find the box first. */
-function paintHome() { if (tab === 'home') home1.draw($('home'), { song: isle.live.song, soon, timers }, { lit: () => { if (tab === 'home') mood(); }, go: (t, a) => { pin(); go2(t, a); }, timer: () => { pin(); go2('ask'); choose({ id: 'timer', tool: true, title: 'Set a timer', ask: 'How long, like 10 min tea' }); } }); else home1.rest(); if (!open) home1.rest(); isle.beat(); }
+function paintHome() { if (tab === 'home') home1.draw($('home'), { song: isle.live.song, soon, timers, events: ahead }, { lit: () => { if (tab === 'home') mood(); }, go: (t, a) => { pin(); go2(t, a); }, timer: () => { pin(); go2('ask'); choose({ id: 'timer', tool: true, title: 'Set a timer', ask: 'How long, like 10 min tea' }); } }); else home1.rest(); if (!open) home1.rest(); isle.beat(); }
 /** The date and time, beside the battery. */
 let wallT; function wall() { clearTimeout(wallT); if (!open) return; const d = new Date(), w = $('when'); w.replaceChildren(document.createTextNode(d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '')), el('b', '', d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))); wallT = setTimeout(wall, 60050 - (Date.now() % 60000)); }
 const CLIP = { link: 'link', text: 'type', picture: 'image' };
 async function clipList(dir = 0) {
   const my = ++seq, l = await api.call('clip-list', q.value); if (my !== seq || tab !== 'clips') return; const box = el('div'), s = await api.call('settings'); await handsOff(); if (my !== seq || tab !== 'clips') return;
   rows = l.map((c) => ({ id: c.id, clip: c, title: c.kind === 'picture' ? `Picture, ${c.size}` : c.text, hint: ago(c.at), icon: null, kind: c.kind, thumb: c.thumb, pin: c.pin }));
-  if (rows.length) { box.append(makeList()); const p = el('p', 'hint', 'Click to copy again. Press Enter to paste it where you were.'); box.append(p); }
+  if (rows.length) box.append(makeList());
   else { const b = el('div', 'blank'); b.append(el('b', '', !s.clips ? 'Not remembering copies' : q.value ? 'No match' : 'Nothing copied yet'), document.createTextNode(!s.clips ? 'You can turn this on in Settings.' : q.value ? 'Try fewer letters.' : 'Copy something and it waits for you here for a day.')); box.append(b); list = null; }
   swap(box, dir); if (list) { index = 0; aim(0, true); }
 }
@@ -324,7 +324,7 @@ const inside = (p, m = 0) => { const b = isle.box(); return p.x > b.x - m && p.x
 const mid = () => { const b = isle.box(); return b.y + b.h / 2; }, edge = (p) => (top_() ? p.y <= (gripped() ? 8 : 1) && Math.abs(p.x - isle.TOP_W / 2) < 250 : (isle.live.at === 'right' ? p.x >= isle.SIDE_W - 2 : p.x <= 1) && Math.abs(p.y - mid()) < 60);
 function hover(p) {
   const mode = isle.now(), over = mode !== 'tucked' && inside(p), at = edge(p); isle.setOver(over);
-  if (!open && (top_() ? p.y < 130 && Math.abs(p.x - isle.TOP_W / 2) < 400 : Math.abs(p.y - mid()) < 220)) isle.expect();
+  if (!open && (top_() ? p.y < 300 && Math.abs(p.x - isle.TOP_W / 2) < 520 : Math.abs(p.y - mid()) < 220)) isle.expect();
   if (!top_()) { const n = (isle.live.at === 'right' ? isle.SIDE_W - p.x : p.x) < 110 && Math.abs(p.y - mid()) < 130; if (n !== isle.live.near) { isle.live.near = n; if (!open) isle.refresh(); } }
   if (open) {
     clearTimeout(dwellT); if (inside(p, 18)) { been = true; clearTimeout(leaveT); leaveT = null; return; } if (feeding || own || leaveT || (!glance && (!been || prefs.leave === false))) return;
@@ -381,7 +381,7 @@ api.on('grip', (g) => { isle.live.grip = g; lastHits = ''; wake(); });
 api.on('notch', (n) => { isle.live.notch = n; isle.refit(); isle.refresh(); });
 api.on('alert', (a) => { if (!open) isle.peek([sym('bell'), words(a.title, a.text || a.app), ...(a.eta ? [el('span', 'eta', a.eta)] : [])], { ms: 5200, width: 400 }); });
 api.on('soon', (e) => { soon = e; if (open) return redraw(); const b = e.join ? [btn('Join', (x) => { x.stopPropagation(); api.call('join', e.join); isle.endPeek(); })] : []; b[0]?.classList.add('go'); isle.peek([sym('calendar'), words(e.title, `In ${e.mins} min`), ...b], { ms: 9000, width: 400, click: () => show(true, { on: 'today' }) }); });
-api.on('day', (l) => { soon = l.find((e) => !e.allDay) ?? null; if (open && tab === 'home') paintHome(); });
+let ahead = []; api.on('day', (l) => { ahead = l; soon = l.find((e) => !e.allDay) ?? null; if (open && tab === 'home') paintHome(); });
 api.on('got', async (g) => { if (open) return redraw(); const [n] = await api.call('describe', g.files.slice(0, 1)); isle.glow('#fff'); isle.peek([n?.thumb ? pic(n.thumb) : sym('inbox'), words(g.files.length > 1 ? `${g.files.length} files arrived` : n?.name ?? 'A file arrived', `From ${g.from}, on your shelf`)], { ms: 6000, urgent: true, click: () => show(true, { on: 'shelf' }) }); });
 api.on('sent', (n) => { if (!open) tell(`${n} sent`, 3000); }); api.on('trouble', (t) => tell(t, 6000, 'x')); api.on('said', (r) => tell(r.error ?? r.note, 3000, r.error ? 'x' : 'undo-2'));
 api.on('shelf', () => { if (tab === 'shelf') redraw(); if (open && tab === 'home') home1.fresh(); }); api.on('undo', () => { if (tab === 'undo') redraw(); }); api.on('clips', () => { if (open && tab === 'clips' && !q.value) clipList(); });
@@ -440,6 +440,7 @@ async function rehearse() {
 }
 // Play the opening twice, too faint to see, so the graphics chip is ready and the first real opening is as smooth as the rest.
 for (const t of ['home', 'playing', 'today']) { if (used || open || feeding || isle.now() === 'peek') break; panel.style.opacity = '0.008'; $('peek').classList.toggle('on', t === 'home'); if (t !== 'home') { tab = t; $('pane').hidden = false; viewBox.hidden = $('home').hidden = true; await pane(); if (used) break; } isle.go('open'); if (t === 'today') await rehearse(); await new Promise((r) => setTimeout(r, 330)); if (used || open || isle.now() === 'peek') break; $('peek').classList.remove('on'); isle.go('compact'); isle.rest(); await new Promise((r) => setTimeout(r, 200)); }
+if (isle.live.glass) isle.expect();   // one first look at the screen, so even the very first opening is glass
 if (!open && tab !== 'home') go2('home');
 panel.style.opacity = '';
 if (hi.fresh) setTimeout(() => { if (!open) tell(`Mote is now ${hi.fresh}`, 4000, 'sparkles'); }, 1200);

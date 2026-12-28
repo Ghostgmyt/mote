@@ -54,6 +54,10 @@ public static class V {
   static string Title(IntPtr h){ var s=new StringBuilder(300); GetWindowText(h,s,300); return s.ToString(); }
   static bool Seen(IntPtr h){ if(!IsWindowVisible(h)||IsIconic(h)) return false; int c=0; DwmGetWindowAttribute(h,14,out c,4); return c==0; }
   static bool Desk(string c){ return c=="Progman"||c=="WorkerW"||c=="Shell_TrayWnd"||c=="Shell_SecondaryTrayWnd"||c=="Windows.UI.Core.CoreWindow"||c=="XamlExplorerHostIslandWindow"; }
+  static string face=""; static uint faceOf=0;
+  /// The name of the app in front, for the bar beside the island. Never the title of its window, which can hold private things.
+  public static string Front(uint own){ IntPtr f=GetForegroundWindow(); if(f==IntPtr.Zero) return face; uint p; GetWindowThreadProcessId(f,out p); if(p==own||p==faceOf) return face; string c=Cls(f); if(Desk(c)){ faceOf=0; return face=""; }
+    if(c=="ApplicationFrameWindow"){ faceOf=0; return face=Title(f); } IntPtr ph=OpenProcess(0x1000,false,p); if(ph==IntPtr.Zero) return face; try { var s=new StringBuilder(1024); uint n=1024; if(!QueryFullProcessImageName(ph,0,s,ref n)) return face; string d=""; try { d=FileVersionInfo.GetVersionInfo(s.ToString()).FileDescription; } catch {} if(string.IsNullOrWhiteSpace(d)) d=System.IO.Path.GetFileNameWithoutExtension(s.ToString()); faceOf=p; return face=d.Trim(); } finally { CloseHandle(ph); } }
   // Full screen means the window gave up its frame to cover everything, as games and films do. A normal window that somebody stretched or maximised to the size of the screen still has its title bar or its edges to pull, however big it is. Store apps keep their frame in full screen, so for those the size decides.
   public static bool Full(int style, bool zoomed, string cls, R r, R m){ if(r.L>m.L||r.T>m.T||r.Rt<m.Rt||r.B<m.B) return false; if(cls=="ApplicationFrameWindow") return !zoomed; return (style&0xC00000)!=0xC00000 && (style&0x40000)==0; }
   // 0: the top middle of the main screen is free, 1: a window is there, 2: a full-screen app is in front.
@@ -127,7 +131,7 @@ if ($Alerts -eq 'on') {
   } catch { Say @{ t = 'alerts'; access = 'Unavailable' } }
 }
 
-[V]::WatchDrag()
+[V]::WatchDrag(); $front = $null
 $clip = [V]::GetClipboardSequenceNumber(); $cover = -1; $apps = $null; $gone = @{}; $n = 0
 Say @{ t = 'ready' }
 while ($true) {
@@ -135,6 +139,7 @@ while ($true) {
   if ($n % 8 -eq 0 -and $OwnPid -and -not (Get-Process -Id $OwnPid -ErrorAction SilentlyContinue)) { exit }
   try { $c = [V]::GetClipboardSequenceNumber(); if ($c -ne $clip) { $clip = $c; Start-Sleep -Milliseconds 60; Say @{ t = 'clip'; secret = [V]::Secret() } } } catch {}
   try { $k = [V]::Cover([uint32]$OwnPid); $g = [V]::Grip; if ($k -ne $cover -or $g -ne $grip) { $cover = $k; $grip = $g; Say @{ t = 'cover'; level = $k; grip = $g } } } catch {}
+  try { $w = [V]::Front([uint32]$OwnPid); if ($w -ne $front) { $front = $w; Say @{ t = 'front'; app = $w } } } catch {}
   if ($cover -ne 2 -or $n % 3 -eq 0) { try { Get-Song } catch {} }   # quickly, so a pause made elsewhere shows at once; slower while a game is on
   if ($nl -and $n % 5 -eq 0) { try { Get-Alerts } catch {} }
   if ($n % 4 -eq 0) {
