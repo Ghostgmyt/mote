@@ -19,7 +19,7 @@ import { instant, currency, isCurrency, parseTimer } from './instant.js';
 
 const TEST = !app.isPackaged && process.env.MOTE_TEST;
 if (TEST) app.setPath('userData', path.join(app.getPath('temp'), `mote-test-profile-${process.env.MOTE_PART ?? 'ui'}`));
-if (TEST) fs.rmSync(app.getPath('userData'), { recursive: true, force: true });   // tests start clean, so an old test timer never rings
+if (TEST) try { fs.rmSync(app.getPath('userData'), { recursive: true, force: true }); } catch { console.log('Another test is using this profile. Give this one its own MOTE_PART.'); app.exit(1); }   // tests start clean, so an old test timer never rings
 // A calm test runs while somebody is using the computer. It may not open, show, copy or lock anything, whatever it presses.
 export const CALM = !!process.env.MOTE_CALM; if (CALM) { const no = (what) => async (x) => { console.log('HELD BACK', what, String(x ?? '').slice(0, 60)); return ''; }; for (const k of ['openPath', 'openExternal', 'showItemInFolder', 'beep']) shell[k] = no(k); dialog.showOpenDialog = async () => { console.log('HELD BACK dialog'); return { canceled: true, filePaths: [] }; }; for (const k of ['writeText', 'write', 'writeImage', 'clear']) if (clipboard[k]) clipboard[k] = no(`clipboard ${k}`); Notification.isSupported = () => false; }
 if (!TEST && !app.requestSingleInstanceLock()) app.exit(0);
