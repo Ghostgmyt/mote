@@ -233,3 +233,9 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 11 | Another program on the computer uses Mote's AI | It answers only on this computer, and only with a secret made new each time | In the code |
 | 12 | The Windows helper is resting when it is needed | It is woken when the pointer reaches the island. The first question then takes a second or two | Tested |
 | 13 | Somebody has Ollama and loses something | Nothing of Ollama is changed. The model is shared, and stays if either one is removed | Tried on a real one |
+
+## Typing taken for a game (29 December, version 0.9.1)
+| | What could happen | What Mote does | Checked |
+|---|---|---|---|
+| 1 | Typing in a maximised window hides the pointer, Mote takes that for a game, leaves, and stays away as long as that window is maximised. This was a real bug since 0.8.0 | A window with a title bar only counts when it locks the mouse in, and that is looked at again every time | Reproduced on the real screen, then tested |
+| 2 | A maximised game that only hides the pointer is no longer seen as a game | The island stays, but does not react to a pointer that is hidden | Rule tested |

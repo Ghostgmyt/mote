@@ -66,8 +66,10 @@ public static class V {
   public static bool Full(int style, bool zoomed, string cls, R r, R m){ if(r.L>m.L||r.T>m.T||r.Rt<m.Rt||r.B<m.B) return false; if(cls=="ApplicationFrameWindow") return !zoomed; return (style&0xC00000)!=0xC00000 && (style&0x40000)==0; }
   static bool Whole(R r, R m){ return r.L<=m.L&&r.T<=m.T&&r.Rt>=m.Rt&&r.B>=m.B; }
   // A game takes the mouse for itself: it hides the pointer, or fences it in. Then the pointer is not somebody reaching for Mote. A pointer that is hidden for a blink, while typing for instance, does not count.
-  public static bool Held; static int hid; static IntPtr game=IntPtr.Zero;
-  static void Mouse(){ var i=new CI(); i.Size=Marshal.SizeOf(typeof(CI)); hid=GetCursorInfo(ref i)&&i.Flags==0?hid+1:0; R c; int x=GetSystemMetrics(76), y=GetSystemMetrics(77); bool fenced=GetClipCursor(out c)&&Fenced(c,x,y,x+GetSystemMetrics(78),y+GetSystemMetrics(79)); Held=(hid>=3||fenced)&&GetAsyncKeyState(1)==0||Held&&(hid>0||fenced); }
+  // Hidden alone says little: Windows also hides the pointer while somebody types. Only a pointer that is locked in makes a normal window a game.
+  public static bool Held, Locked; static int hid; static IntPtr game=IntPtr.Zero;
+  static void Mouse(){ var i=new CI(); i.Size=Marshal.SizeOf(typeof(CI)); hid=GetCursorInfo(ref i)&&i.Flags==0?hid+1:0; R c; int x=GetSystemMetrics(76), y=GetSystemMetrics(77); bool fenced=GetClipCursor(out c)&&Fenced(c,x,y,x+GetSystemMetrics(78),y+GetSystemMetrics(79)); Held=(hid>=3||fenced)&&GetAsyncKeyState(1)==0||Held&&(hid>0||fenced); Locked=fenced&&(GetAsyncKeyState(1)==0||Locked); }
+  public static bool Game(int style, bool zoomed, string cls, R r, R m, bool locked){ return Full(style,zoomed,cls,r,m) || (locked && Whole(r,m)); }
   public static bool Fenced(R c,int l,int t,int r,int b){ return c.L>l+2||c.T>t+2||c.Rt<r-2||c.B<b-2; }
   // 0: the top middle of the main screen is free, 1: a window is there, 2: a full-screen app is in front.
   // Grip: that window is not maximised, so its resize handle lies along the very top of the screen.
@@ -75,10 +77,10 @@ public static class V {
   public static int Cover(uint own){ Grip=false;
     P o; o.X=0;o.Y=0; var m=new MI(); m.Size=Marshal.SizeOf(typeof(MI)); GetMonitorInfo(MonitorFromPoint(o,1),ref m); int mid=(m.Mon.L+m.Mon.Rt)/2, st=0;
     Mouse(); SHQueryUserNotificationState(out st); if(st==3||st==4) return 2;
-    IntPtr f=GetForegroundWindow(); R r; if(f!=IntPtr.Zero && GetWindowRect(f,out r) && !Desk(Cls(f))){ uint p; GetWindowThreadProcessId(f,out p); if(p==own) Held=false; else if(Full(GetWindowLong(f,-16),IsZoomed(f),Cls(f),r,m.Mon) || (Held && Whole(r,m.Mon))){ game=f; return 2; } }
+    IntPtr f=GetForegroundWindow(); R r; if(f!=IntPtr.Zero && GetWindowRect(f,out r) && !Desk(Cls(f))){ uint p; GetWindowThreadProcessId(f,out p); if(p==own) Held=Locked=false; else if(Game(GetWindowLong(f,-16),IsZoomed(f),Cls(f),r,m.Mon,Locked)){ game=f; return 2; } }
     // Something small can take the front for a moment while the game still fills the screen: a message, the volume, a launcher. The game is then still the first window under the top edge.
     int res=0; EnumWindows((h,l)=>{ if(!Seen(h)) return true; uint p; GetWindowThreadProcessId(h,out p); if(p==own) return true; if((GetWindowLong(h,-20)&0x20)!=0) return true; if(Title(h).Length==0) return true; string c=Cls(h); if(Desk(c)) return true;
-      R q; GetWindowRect(h,out q); if(h==game && Whole(q,m.Mon)){ res=2; return false; } if(q.T<m.Mon.T+34 && q.B>m.Mon.T+8 && q.L<mid+110 && q.Rt>mid-110){ res=1; Grip=!IsZoomed(h)&&(GetWindowLong(h,-16)&0x40000)!=0&&q.T>=m.Mon.T-10&&q.T<=m.Mon.T+4; return false; } return true; },IntPtr.Zero); return res; }
+      R q; GetWindowRect(h,out q); if(h==game && Game(GetWindowLong(h,-16),IsZoomed(h),c,q,m.Mon,Locked)){ res=2; return false; } if(q.T<m.Mon.T+34 && q.B>m.Mon.T+8 && q.L<mid+110 && q.Rt>mid-110){ res=1; Grip=!IsZoomed(h)&&(GetWindowLong(h,-16)&0x40000)!=0&&q.T>=m.Mon.T-10&&q.T<=m.Mon.T+4; return false; } return true; },IntPtr.Zero); return res; }
   // Every app with a normal window: "exe|id" -> title
   public static Dictionary<string,string> Apps(uint own){ var d=new Dictionary<string,string>(); EnumWindows((h,l)=>{ if(!IsWindowVisible(h)) return true; string t=Title(h); if(t.Length==0) return true; if((GetWindowLong(h,-20)&0x80)!=0) return true; int c=0; DwmGetWindowAttribute(h,14,out c,4); if(c==1||c==4) return true; // hidden by the app itself
       uint p; GetWindowThreadProcessId(h,out p); if(p==own) return true; string cl=Cls(h); if(Desk(cl)||cl=="ApplicationFrameWindow"||cl=="CabinetWClass") return true;

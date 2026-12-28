@@ -17,6 +17,12 @@ Ok 'a pointer that may go everywhere is not fenced in' (-not [V]::Fenced((Box 0 
 Ok 'nor one on two screens' (-not [V]::Fenced((Box -1920 0 1920 1080), -1920, 0, 1920, 1080))
 Ok 'a game that locks it in the middle is noticed' ([V]::Fenced((Box 960 540 961 541), 0, 0, 1920, 1080))
 Ok 'and one that keeps it in a window' ([V]::Fenced((Box 200 100 1700 1000), 0, 0, 1920, 1080))
+Ok 'typing in a maximised window, which hides the pointer, is not a game' (-not [V]::Game(0x17CF0000, $true, $cls, (Box -9 -9 1929 1089), $m, $false))
+Ok 'a maximised game that locks the mouse is' ([V]::Game(0x17CF0000, $true, 'UnrealWindow', (Box -9 -9 1929 1089), $m, $true))
+Ok 'a locked mouse in a smaller window is not' (-not [V]::Game(0x16CF0000, $false, $cls, (Box 200 100 1700 1000), $m, $true))
+Ok 'a game without a frame is one, with the mouse free in its menu' ([V]::Game(-1778384896, $false, 'UnrealWindow', (Box 0 0 1920 1080), $m, $false))
+# Whatever is in front now was taken for a game once. If it is a normal window, that must not stick.
+$h = [Q.F]::GetForegroundWindow(); $was = [V]::Cover(0); [V].GetField('game', [Reflection.BindingFlags]'NonPublic,Static').SetValue($null, $h); $then = [V]::Cover(0); Ok "one mistake does not stick: $was, then $then" ($was -eq $then)
 for ($i = 0; $i -lt 5; $i++) { $now = [V]::Cover(0); Start-Sleep -Milliseconds 120 }
 Ok "right now: cover $now, mouse taken $([V]::Held)" ($now -in 0, 1, 2)
 "DONE cover: $good good, $bad bad"
