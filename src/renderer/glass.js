@@ -16,7 +16,7 @@ void main(){
  float y=dot(g,vec3(.2126,.7152,.0722));g=max(mix(vec3(y),g,1.55),0.);vec3 raw=g;
  vec3 far=(tap(box.xy+h*vec2(.5,1.),7.)+tap(box.xy+h*vec2(1.5,1.),7.)+tap(box.xy+h*vec2(1.,.6),7.))/3.;float lum=dot(far,vec3(.2126,.7152,.0722)),veil=mix(dark-.12,dark+.24,smoothstep(.12,.8,lum));   // the brighter the page behind, the deeper the glass, so white words stay readable
  g=mix(g,mix(vec3(.03,.032,.042),far*.16,.6),veil*(1.-.5*smoothstep(.5,1.,x)));
- if(lid>0.)g=mix(g,mix(raw,vec3(.051,.051,.067),.78),1.-smoothstep(lid-6.,lid+26.,c.y));   // at the top it has the shade of the long bar, and melts from there into its own glass
+ if(lid>0.)g=mix(g,mix(mix(vec3(dot(raw,vec3(.2126,.7152,.0722))),raw,.4),vec3(.051,.051,.067),.78),1.-smoothstep(lid-6.,lid+26.,c.y));   // at the top it has the shade of the long bar, and melts from there into its own glass
  vec2 L=normalize(vec2(-.55,-.83));float s=dot(n,L),low=dot(n,vec2(.35,.94)),rim=smoothstep(-1.5,-.3,d)*(1.-smoothstep(-.1,.6,d));
  g+=rim*smoothstep(-h.y*.9,h.y,q.y)*(.1+.3*pow(max(low,0.),3.)+.12*pow(abs(n.x),6.));g+=pow(x,4.)*(.13*max(low,0.)+.05*max(s,0.));g+=.05*exp(-pow((q.y+h.y-46.)/26.,2.))*.5;   // light gathers along the lower edge, as it does in a thick drop
  o=vec4(g,1.)*a*on;}`;
