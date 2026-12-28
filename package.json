@@ -1,7 +1,7 @@
 {
   "name": "mote",
   "productName": "Mote",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "A tiny desktop helper. Drop things on it, or tell it what you need.",
   "type": "module",
   "main": "src/boot.js",
@@ -9,7 +9,7 @@
     "start": "electron .",
     "release": "node tools/release.mjs"
   },
-  "updates": "",
+  "updates": "https://github.com/Ghostgmyt/mote/releases/latest/download/",
   "license": "MIT",
   "private": true,
   "dependencies": {

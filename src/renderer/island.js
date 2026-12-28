@@ -82,7 +82,7 @@ export const setTall = (t) => { tall = t; if (mode === 'open') { move('open'); }
 
 let faces = '';
 function drawCompact() {
-  const [a, b] = $('compact').querySelectorAll('.slot'), s = live.song, key = [s?.song, s?.playing, !!s?.art, s?.tint, !!live.timer, !!live.job, !!live.recording, live.at].join(); compactW = live.timer || live.recording ? Math.max(mine.w, Math.round(mine.h * 6.6)) : mine.w;   // it keeps its shape when a song starts, and only a clock needs a little more
+  body.classList.toggle('sung', !!live.song?.playing); const [a, b] = $('compact').querySelectorAll('.slot'), s = live.song, key = [s?.song, s?.playing, !!s?.art, s?.tint, !!live.timer, !!live.job, !!live.recording, live.at].join(); compactW = live.timer || live.recording ? Math.max(mine.w, Math.round(mine.h * 6.6)) : mine.w;   // it keeps its shape when a song starts, and only a clock needs a little more
   if (key !== faces) {
     faces = key; a.replaceChildren(); b.replaceChildren();
     if (live.recording) { a.append(el('i', 'rec')); b.append(el('span', 'n')); }
@@ -123,13 +123,15 @@ export const endPeek = () => { queue.length = 0; if (mode === 'peek') { clearTim
 export function glow(color) { if (still.matches) return; const g = $('light-run'); g.style.setProperty('--glow', color); g.classList.remove('go'); void g.offsetWidth; g.classList.add('go'); }
 
 // ---------- Drawing ----------
-const panel = $('panel'), fl = $('fl'), fr = $('fr'), lr = $('light-run');
+const panel = $('panel'), fl = $('fl'), fr = $('fr'), lr = $('light-run'), keyl = $('key'); let keyed = -1;
+/** On the black bar a black island can't be seen, so the small one wears a fine line, like the one Apple puts round the iPhone's. It lets go as the island opens. */
+function keyLine(H) { const rm = under(), o = !rm ? 0 : Math.round(100 * Math.max(0, Math.min(1, H <= rm ? (H - rm * 0.7) / (rm * 0.25) : 1 - (H - rm) / 12))) / 100; if (o !== keyed) { keyed = o; keyl.style.opacity = o; keyl.style.visibility = o ? 'visible' : 'hidden'; } }
 const GAP = 8, floats = () => live.glass && !live.notch.h;
 export const box = () => { if (side()) { const [W, H, , F] = size(), g = floats() && W > 10 ? GAP : 0, c = middle(H), ww = W && Math.max(W, 12) + g; return { x: live.at === 'right' ? SIDE_W - ww : 0, y: c - H / 2 - F, w: ww, h: H + 2 * F }; } const [W, H, , F] = size(); return { x: TOP_W / 2 - W / 2 - F, y: 0, w: W + 2 * F, h: H }; };
 export function draw() {
   if (side()) return drawSide();
   if (!floats() && glass.visible()) glass.wipe(); const W = Math.max(0, w.x), H = Math.max(0, h.x), x = TOP_W / 2 - W / 2, R = Math.max(0, Math.min(r.x, H / 2, W / 2)), F = Math.max(0, Math.min(f.x, H / 2)), seen = H > 0.4 ? 'visible' : 'hidden';
-  panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (seen === 'hidden') return;
+  panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (seen === 'hidden') return; keyLine(H);
   if (floats()) {
     // It hangs from the top edge like the black one. The glass itself is drawn taller, so its upper rim is off the screen and no line shows there.
     const rm = under(), k = H > rm + 1 ? glass.draw(x, rm - 48, W, H - rm + 48, R, part(H, live.notch.h || mine.h), rm) : (glass.visible() && glass.wipe(), 0); fl.style.visibility = fr.style.visibility = 'hidden'; panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`; panel.style.background = `rgb(0 0 0/${(glass.ready() ? 1 - k : 1).toFixed(3)})`; return;
