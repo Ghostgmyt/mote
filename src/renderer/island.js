@@ -119,7 +119,7 @@ export function sing(text) {
 export function tick() {
   const [one, two] = acts(), now = Date.now(), put = (a, box) => { if (!a) return; const n = box.querySelector('.n'), g = box.querySelector('.ring'), say = (x) => { if (n && n.textContent !== x) n.textContent = x; };
     if (a.id === 'rec') say(clock(now - live.recording)); else if (a.id === 'job') { if (g) setRing(g, live.job.p ?? 0.05); } else if (a.id === 'timer') { const left = live.timer.end - now; say(clock(left)); if (g) setRing(g, left / live.timer.total); }
-    else if (a.id === 'call') say(clock(now - a.since)); else if (a.id === 'claude') say(a.doing); else if (a.id === 'limit') { say(`Back ${when(a.until)}`); if (g) setRing(g, (a.until - now) / (a.until - a.from)); } else if (a.id === 'event') say(a.start > now ? span(a.start - now) : 'Now'); else if (a.id === 'download') say(weight(a.size)); };
+    else if (a.id === 'call') say(clock(now - a.since)); else if (a.id === 'claude') say(`Claude is ${String(a.doing).toLowerCase()}`); else if (a.id === 'limit') { say(`Back ${when(a.until)}`); if (g) setRing(g, (a.until - now) / (a.until - a.from)); } else if (a.id === 'event') say(a.start > now ? span(a.start - now) : 'Now'); else if (a.id === 'download') say(weight(a.size)); };
   put(one, $('compact')); if (two && bub.dataset.id === two.id) put(two, bub);
 }
 // The little bars. Ten gentle steps a second look the same as a hundred and forty, and cost almost nothing.

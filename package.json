@@ -1,7 +1,7 @@
 {
   "name": "mote",
   "productName": "Mote",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "A tiny desktop helper. Drop things on it, or tell it what you need.",
   "type": "module",
   "main": "src/boot.js",
