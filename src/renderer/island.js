@@ -151,8 +151,8 @@ export function draw() {
   if (!floats() && glass.visible()) glass.wipe(); const W = Math.max(0, w.x), H = Math.max(0, h.x), x = TOP_W / 2 - W / 2, R = Math.max(0, Math.min(r.x, H / 2, W / 2)), F = Math.max(0, Math.min(f.x, H / 2)), seen = H > 0.4 ? 'visible' : 'hidden';
   panel.style.visibility = fl.style.visibility = fr.style.visibility = seen; if (seen === 'hidden') return; keyLine(H);
   if (floats()) {
-    // It hangs from the top edge like the black one. The glass itself is drawn taller, so its upper rim is off the screen and no line shows there.
-    const rm = under(), k = H > rm + 1 ? glass.draw(x, rm - 48, W, H - rm + 48, R, part(H, live.notch.h || mine.h), rm) : (glass.visible() && glass.wipe(), 0); fl.style.visibility = fr.style.visibility = 'hidden'; panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`; panel.style.background = `rgb(0 0 0/${(glass.ready() ? 1 - k : 1).toFixed(3)})`; return;
+    // It hangs from the top edge like the black one. The glass itself is drawn taller, so its upper rim is off the screen and no line shows there. With the bar it is one piece too, down through the see-through bar, so there is no seam.
+    const rm = under(), k = !rm || H > rm + 1 ? glass.draw(x, -48, W, H + 48, R, part(H, live.notch.h || mine.h)) : (glass.visible() && glass.wipe(), 0); fl.style.visibility = fr.style.visibility = 'hidden'; panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`; panel.style.background = `rgb(0 0 0/${(rm ? (glass.ready() ? 0 : Math.max(0, Math.min(1, (H - rm) / 12))) : glass.ready() ? 1 - k : 1).toFixed(3)})`; return;
   }
   panel.style.background = '';
   panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,0)`; panel.style.borderRadius = `0 0 ${R.toFixed(2)}px ${R.toFixed(2)}px`;

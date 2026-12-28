@@ -235,3 +235,4 @@ textarea{display:block;width:100%;height:150px;resize:none;padding:12px 14px;bor
 .fav{display:flex;align-items:center;gap:6px;margin-top:10px;flex-wrap:wrap}.fav .btn{display:inline-flex;align-items:center;gap:8px;max-width:min(300px,82%);height:32px;border-radius:16px;padding:0 15px 0 12px}.fav .btn svg{width:12px;height:12px;flex:none}.fav .btn.wait{opacity:.6}.fav .hint{flex-basis:100%;margin:0}
 .favhead{display:flex;align-items:center;gap:10px;margin-bottom:8px}.favs{max-height:196px;overflow-y:auto}.favs .row small{max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .m-c .chip{position:relative}.no-x{position:absolute;right:6px;top:5.5px;margin:0;background:#1d3350}
+.glass.roomy #key,.glass.roomy #bub{background:#000}.glass.roomy.sung #key{background:color-mix(in srgb,var(--tint) 5%,#000)}
