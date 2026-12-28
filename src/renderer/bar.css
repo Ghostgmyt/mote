@@ -8,4 +8,4 @@ b{font-weight:600}#app{max-width:22vw;overflow:hidden;text-overflow:ellipsis;whi
 #l,#r{position:absolute;top:calc(var(--h,30px) - .5px);width:11px;height:11px}#l{left:0;background:radial-gradient(circle at 100% 100%,transparent 10.6px,#000 11.2px)}#r{right:0;background:radial-gradient(circle at 0 100%,transparent 10.6px,#000 11.2px)}
 /* With the see-through look the bar is frosted glass as well, dark enough to sit quietly above a row of tabs. */
 #frost{position:absolute;left:0;right:0;top:0;width:100%;height:var(--h,30px);visibility:hidden;filter:saturate(1.35)}
-.clear.frosty #frost{visibility:visible}.clear #bar{background:rgb(13 13 17/.86)}.clear.frosty #bar{background:rgb(13 13 17/var(--veil,.74));box-shadow:inset 0 -.8px 0 #ffffff17}.clear #l,.clear #r{display:none}
+.clear.frosty #frost{visibility:visible}.clear #bar{background:rgb(13 13 17/.86)}.clear.frosty #bar{background:rgb(13 13 17/var(--veil,.78));box-shadow:inset 0 -.8px 0 #ffffff17}.clear #l,.clear #r{display:none}
