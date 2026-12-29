@@ -49,7 +49,7 @@ export async function start(ask) {
   })(); return starting;
 }
 /** Stops looking at the screen. The last picture stays on the graphics chip, so the next opening is glass from its first moment, and the new picture follows a blink later. */
-let dropT; export function stop(forget = false) { want = false; clearTimeout(dropT); if (!forget && painted) dropT = setTimeout(() => { stop(true); if (gl) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([20, 20, 24, 255])); gl.generateMipmap(gl.TEXTURE_2D); } }, 180000);   // unused for three minutes: the memory goes back
+let dropT; export function stop(forget = false) { want = false; clearTimeout(dropT); if (!forget && painted) dropT = setTimeout(() => { stop(true); if (gl) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([20, 20, 24, 255])); gl.generateMipmap(gl.TEXTURE_2D); } cv.width = cv.height = 1; last = ''; }, 180000);   // unused for three minutes: the memory goes back, the picture's and the canvas's own. The next drawing sizes it again
   clearTimeout(idleT); idleT = null; reader?.cancel().catch(() => {}); reader = null; stream?.getTracks().forEach((t) => t.stop()); stream = null; if (forget || !painted) { frame?.close(); frame = null; ok = false; painted = false; } shown = 0; last = ''; wipe(); }
 let painted = false;
 let seen = false; const see = (v) => { if (v !== seen) { seen = v; cv.style.visibility = v ? 'visible' : 'hidden'; } }; cv.style.visibility = 'hidden';

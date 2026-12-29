@@ -50,6 +50,7 @@ function heard(m) {
       if (!m.on) { song = null; say('media', null); if (isMac) seeCover(); return; } if (song?.playing && !m.playing) stoppedAt = Date.now(); from = m.app; if (isMac) queueMicrotask(seeCover);
       const same = song && song.song === m.song, s = { ...m, app: niceApp(m.app), art: same ? song.art : null, glow: same ? song.glow : null, tint: same ? song.tint : '#e8e8ed', fresh: !same };
       if (m.art) dress(s, Buffer.from(m.art, 'base64')); else if (same && !s.track) { s.track = song.track; }
+      if (same && song.dur > s.dur && song.dur - s.dur <= 13) s.dur = song.dur;   // with crossfade on, the Mac takes the seconds of the fade off, and Spotify itself does not. The whole song counts, so the end does not jump
       if (!same) clearTimeout(bareT); if (!s.art && (!same || (m.track && !song.track))) { clearTimeout(bareT); bareT = setTimeout(bare, 0, m.song, 0); }
       delete s.t; const id = m.app; s.icon = same ? song.icon : null; song = s; say('media', s); song.fresh = false; if (!s.icon) host.appIcon(id).then((i) => { if (i && song === s) { s.icon = i; say('media', s); } }); return;
     }
