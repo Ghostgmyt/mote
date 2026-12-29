@@ -12,7 +12,7 @@ const X = svg('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 const panel = $('panel'), inner = $('inner'), q = $('q'), viewBox = $('view'), held = $('held');
 $('back').append(BACK);
 
-let W = 380, home = 'top', tab = 'home', glance = false, linked = false, holding = false, down = false, later = [];
+let W = 380, home = 'top', tab = 'home', glance = false, linked = false, holding = false, down = false, downAt = 0, dragAt = 0, later = [];
 /** Runs something that redraws, but never while a button is held down: the thing being pressed would be gone before it was let go, and the press would be lost. */
 const whenUp = (f) => { if (down) later.push(f); else f(); };
 /** A game or a film fills the screen. Nothing opens by itself then. */
@@ -26,8 +26,8 @@ let goT; const freed = () => { clearTimeout(goT); if (!down) return; down = fals
 addEventListener('click', () => { if (down) { clearTimeout(goT); goT = setTimeout(freed); } }, true);
 /** The same, for something that was already on its way when the button went down. */
 const handsOff = () => (down ? new Promise((r) => later.push(r)) : null);
-addEventListener('pointermove', (e) => { if (down && !e.buttons) letGo(); }, true);   // let go somewhere we could not see
-addEventListener('pointerdown', () => { clearTimeout(goT); down = true; }, true); for (const e of ['pointerup', 'pointercancel', 'blur', 'dragend']) addEventListener(e, letGo, true);
+addEventListener('pointermove', (e) => { if (down && !e.buttons) letGo(); else if (down) downAt = Date.now(); if (feeding && !own && !e.buttons && Date.now() - dragAt > 400) { holding = false; feed(false); } }, true);   // let go somewhere we could not see
+addEventListener('pointerdown', () => { clearTimeout(goT); down = true; downAt = Date.now(); }, true); for (const e of ['pointerup', 'pointercancel', 'blur', 'dragend']) addEventListener(e, letGo, true);
 // Sometimes Windows gives this window the release of the button but never the press, while it is open without being the active window. Then nothing could be clicked at all.
 // So a release without its press counts as the whole click. Not when the button was already down as the pointer came in: that press belonged to something else.
 { let had = false, inside = false, foreign = false; const o = { capture: true };
@@ -335,11 +335,12 @@ addEventListener('keydown', async (e) => {
 addEventListener('paste', (e) => { if (e.target !== q || tab !== 'ask') return; const f = [...e.clipboardData.files], t = e.clipboardData.getData('text'); if (f.length || t.includes('\n') || t.length > 140 || /^https?:\/\/\S+$/.test(t.trim())) { e.preventDefault(); tool({ id: 'clip', title: 'Copied' }); } });
 
 // ---------- Feeding ----------
-let feedT, zone = null, own = false;
+let feedT, staleT, zone = null, own = false;
 const zones = [...$('zones').children], ZN = ['use', 'send', 'keep'];
 const aimZone = (x, y) => { const b = isle.box(); zone = x == null ? null : ZN[Math.max(0, Math.min(2, Math.floor((top_() ? (x - b.x) / b.w : (y - b.y) / b.h) * 3)))]; zones.forEach((z) => z.classList.toggle('over', z.dataset.z === zone)); };
 const feed = (on) => {
-  clearTimeout(feedT); if (on === feeding) return; feeding = on; if (!on) aimZone(null);
+  clearTimeout(feedT); if (on) { dragAt = Date.now(); clearTimeout(staleT); staleT = setTimeout(() => { holding = false; feed(false); }, 20000); } else clearTimeout(staleT);   // nobody holds a file still for that long, so its end was missed
+  if (on === feeding) return; feeding = on; if (!on) aimZone(null);
   if (open) return; if (on) { api.send('raise'); isle.go('zones'); } else { isle.go('compact'); isle.rest(); }
 };
 addEventListener('dragenter', (e) => { e.preventDefault(); if (!own) feed(true); });
@@ -387,7 +388,7 @@ function steps(p, over, mode) {
 }
 /** Somebody is in the middle of something: typing, reading a result, choosing. Then it waits, also when the pointer is elsewhere. */
 let been = false, keyAt = 0; addEventListener('keydown', () => { keyAt = Date.now(); }, true);
-const occupied = () => down || Date.now() - keyAt < 4000 || (q.value.trim() && usesList()) || !!drill || (tab === 'ask' && ['busy', 'done', 'chat'].includes(screenState)) || tab === 'mirror' || tab === 'mail' || (['settings', 'note'].includes(tab) && Date.now() - keyAt < 15000) || !!document.activeElement?.closest?.('#pane input, #pane textarea');
+const occupied = () => (down && Date.now() - downAt < 1500) || Date.now() - keyAt < 4000 || (q.value.trim() && usesList()) || !!drill || (tab === 'ask' && ['busy', 'done', 'chat'].includes(screenState)) || tab === 'mirror' || tab === 'mail' || (['settings', 'note'].includes(tab) && Date.now() - keyAt < 15000) || !!document.activeElement?.closest?.('#pane input, #pane textarea');
 const inside = (p, m = 0) => [isle.box(), isle.dock()].some((b) => b && p.x > b.x - m && p.x < b.x + b.w + m && p.y > b.y - m && p.y < b.y + b.h + m);
 const mid = () => { const b = isle.box(); return b.y + b.h / 2; }, edge = (p) => (top_() ? p.y <= (gripped() ? 8 : 1) && Math.abs(p.x - isle.TOP_W / 2) < (isle.live.mac ? Math.max(95, isle.live.notch.w / 2 + 10) : 250) : (isle.live.at === 'right' ? p.x >= isle.SIDE_W - 2 : p.x <= 1) && Math.abs(p.y - mid()) < 60);
 /** The menu bar of a Mac belongs to its menus. When the pointer goes there, beside the island, the island steps aside until it leaves again. */
@@ -413,7 +414,7 @@ function hover(p) {
 api.on('press', () => { if (!open && isle.live.cover && !gripped()) { spent = true; clearTimeout(dwellT); dwellAt = null; } });
 api.on('pointer', hover);
 api.on('context', (c) => whenUp(() => { near = c; if (open && tab === 'ask' && screenState === 'list' && !has() && !q.value && !drill) go(); }));
-api.on('blur', () => { if (!feeding && !own) hide(); });
+api.on('blur', () => { if (own || (feeding && Date.now() - dragAt < 1500)) return; if (feeding) { holding = false; feed(false); } hide(); });
 api.on('toggle', (on) => { const t = typeof on === 'string' ? on : null; open && !glance && (!t || t === tab) ? hide() : show(true, { on: t ?? best() }); });
 api.on('deliver', (r) => deliver(r));
 api.on('progress', (m) => { const f = hooks.get(m.job); if (f) { if (m.p != null) { f(m.p); if (isle.live.job) { isle.live.job.p = m.p; isle.tick(); } } return; } if (lastBusy?.my !== m.job) return; if (m.p != null) { barX.go(Math.max(barX.to, m.p)); if (isle.live.job) { isle.live.job.p = m.p; isle.tick(); } } if (m.note) lastBusy.nt.textContent = m.note; });

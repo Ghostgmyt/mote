@@ -36,7 +36,7 @@ async function playing(pane) {
 }
 /** The words, following the music. Click a line to go there. */
 async function lyr(pane, s) {
-  const r = await api.call('lyrics'); if (!r.lines) { if (r.plain) { const b = el('div', 'lyr plain'), p = el('p', '', r.plain); p.dir = 'auto'; b.append(p); pane.append(b); } else if (r.instrumental || r.offline) pane.append(el('p', 'lyr-none', r.offline ? 'Lyrics could not be loaded. Check your internet.' : 'This one has no words.')); return 0; }
+  const r = await api.call('lyrics'); if (!r.lines) { if (r.plain) { const b = el('div', 'lyr plain'), p = el('p', '', r.plain); p.dir = 'auto'; b.append(p); pane.append(b); } else if (r.instrumental || r.offline || (r.none && !(s?.dur > 900))) pane.append(el('p', 'lyr-none', r.none ? 'No lyrics found for this song.' : r.offline ? 'Lyrics could not be loaded. Check your internet.' : 'This one has no words.')); return 0; }
   const b = el('div', 'lyr'), ps = r.lines.map((l) => { const p = el('p', '', l.text || '♪'); p.dir = 'auto'; p.onclick = () => { if (s.seek) { s.pos = l.t; s.at = Date.now(); api.call('media', { do: 'seek', to: l.t }); step(); } }; return p; }); b.append(...ps); pane.append(b); let at = -2, busy = 0; b.onwheel = () => { busy = Date.now(); };
   const step = () => { const t = posNow(live.song) + 0.18; let i = r.lines.findLastIndex((l) => l.t <= t); if (i === at) return; ps[at]?.classList.remove('on'); ps[i]?.classList.add('on'); const first = at === -2; at = i; const now = ps[Math.max(0, i)]; if (Date.now() - busy > 3000) b.scrollTo({ top: Math.max(0, (now?.offsetTop ?? 0) - Math.min(52, Math.max(0, (b.clientHeight - (now?.offsetHeight ?? 0)) / 2))), behavior: first ? 'instant' : 'smooth' }); }; setTimeout(step); return setInterval(step, 100);
 }

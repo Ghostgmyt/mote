@@ -20,7 +20,7 @@ export const uri = (l) => { const m = /(?:open\.spotify\.com\/(?:intl-\w+\/)?|sp
 export async function lists() {
   const m = most(), o = { fav: prefs.fav ?? null, most: isWin ? { album: m?.album ?? null, artist: m?.artist ?? null } : null, names: [], app: isWin ? 'Spotify' : 'Music', why: null, link: isMac };
   if (isWin) { const r = await tunes('list', { wait: 5000 }); if (r?.ok) o.names = [r.names].flat().slice(0, 60); else o.why = r?.why ?? 'closed'; }
-  else if (isMac) o.names = await host.awake('Music', 'set text item delimiters to linefeed\ntell application "Music" to return (name of user playlists whose smart is false or smart is true) as text').then((t) => t.split('\n').map((x) => x.trim()).filter((x) => x && !/^(Library|Music)$/.test(x)).slice(0, 60), () => []);
+  else if (isMac) o.names = await host.awake('Music', 'set text item delimiters to linefeed\ntell application "Music" to return (name of user playlists whose smart is false or smart is true) as text', { quit: true }).then((t) => t.split('\n').map((x) => x.trim()).filter((x) => x && !/^(Library|Music)$/.test(x)).slice(0, 60), () => []);   // it is closed again if it was closed
   return o;
 }
 export function choose(f) { if (f?.kind === 'most') prefs.fav = { kind: 'most' }; else if (f?.kind === 'list' && f.name) prefs.fav = { kind: 'list', name: String(f.name).slice(0, 200) }; else if (f?.kind === 'link') { const u = uri(f.link); if (!u) return { error: 'Copy the link from Spotify: Share, then Copy link.' }; prefs.fav = { kind: 'link', uri: u, name: 'My Spotify playlist' }; } save(); return now(); }

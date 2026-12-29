@@ -33,9 +33,9 @@ function song() {
   if (!title) { if (lastKey !== 'none') { lastKey = 'none'; lastSong = ''; say({ t: 'media', on: false }); } return; }
   let app = ''; try { app = js(Req.localNowPlayingPlayerPath.client.displayName) || ''; } catch (e) {}
   const playing = !!Req.localIsPlaying, artist = g('Artist') || '', album = g('Album') || '', name = [app, title, artist, album].join('|'), pos = g('ElapsedTime') || 0, dur = g('Duration') || 0;
-  const art = info.valueForKey('kMRMediaRemoteNowPlayingInfoArtworkData'), has = !!(art && !art.isNil()), key = [name, playing, Math.round(pos), Math.round(dur), has].join('|');
+  const art = info.valueForKey('kMRMediaRemoteNowPlayingInfoArtworkData'), has = !!(art && !art.isNil()), low = (x) => String(x || '').trim().toLowerCase(), t = !has && told && low(told.title) === low(title) && low(told.artist) === low(artist) ? told : null, key = [name, playing, Math.round(pos), Math.round(dur), has, t ? t.track : ''].join('|');   // without a picture, the number Spotify itself announced leads to the cover
   if (key === lastKey) return; lastKey = key;
-  const at = info.valueForKey('kMRMediaRemoteNowPlayingInfoTimestamp'), o = { t: 'media', on: true, song: name, title, artist, album, app, playing, pos, dur, at: at && !at.isNil() ? at.timeIntervalSince1970 * 1000 : Date.now(), next: true, prev: true, seek: dur > 0 };
+  const at = info.valueForKey('kMRMediaRemoteNowPlayingInfoTimestamp'), o = { t: 'media', on: true, song: name, title, artist, album, app, playing, pos, dur, at: at && !at.isNil() ? at.timeIntervalSince1970 * 1000 : Date.now(), next: true, prev: true, seek: dur > 0, ...(t ? { track: t.track, via: t.via } : {}) };
   if (has && name !== lastSong && art.length < 4e6) { o.art = js(art.base64EncodedStringWithOptions(0)); lastSong = name; }
   say(o);
 }
@@ -48,14 +48,16 @@ function covered() {
 function run() {
   try { const s = $.NSScreen.screens.objectAtIndex(0), top = s.safeAreaInsets.top; say({ t: 'notch', h: top, w: top ? s.frame.size.width - s.auxiliaryTopLeftArea.size.width - s.auxiliaryTopRightArea.size.width : 0 }); } catch (e) {}
   const pb = $.NSPasteboard.generalPasteboard, drag = $.NSPasteboard.pasteboardWithName('Apple CFPasteboard drag');
-  let front = null, clip = pb.changeCount, apps = running(), n = 0, down = false, dc = 0, said = 0, cover = -1; say({ t: 'ready', media: !!Req, ears });
+  let front = null, clip = pb.changeCount, apps = running(), n = 0, down = false, dc = 0, said = 0, cover = -1, tap = null; say({ t: 'ready', media: !!Req, ears });
   for (;;) {
     $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.06)); n++;
     try {
       const b = ($.NSEvent.pressedMouseButtons & 1) === 1;
-      if (b && !down) { down = true; dc = drag.changeCount; } else if (!b && down) { down = false; if (said) { said = 0; say({ t: 'drag', on: 0 }); } }
+      if (b && !down) { down = true; dc = drag.changeCount; const p = $.NSEvent.mouseLocation; tap = { n, x: p.x, y: $.NSScreen.screens.objectAtIndex(0).frame.size.height - p.y }; } else if (!b && down) { down = false; if (said) { said = 0; say({ t: 'drag', on: 0 }); } }
       if (down && said < 2 && drag.changeCount !== dc) { const p = $.NSEvent.mouseLocation, f = $.NSScreen.screens.objectAtIndex(0).frame.size, y = f.height - p.y, to = y < 170 && Math.abs(p.x - f.width / 2) < f.width * 0.3 ? 2 : y < f.height * 0.6 ? 1 : 0; if (to > said) { said = to; say({ t: 'drag', on: to }); } }
     } catch (e) {}
+    // A press anywhere, told a moment later, so a question from the Mac itself is in front by then and does not count as somebody clicking away.
+    if (tap && n - tap.n >= 3) { const t = tap; tap = null; try { const f = $.NSWorkspace.sharedWorkspace.frontmostApplication; if (f && !f.isNil() && f.activationPolicy === 0) say({ t: 'tap', x: t.x, y: t.y }); } catch (e) {} }
     if (n % 7 === 0) try { const c = pb.changeCount; if (c !== clip) { clip = c; const ty = ObjC.deepUnwrap(pb.types) || []; say({ t: 'clip', secret: ty.some((x) => SECRET.includes(x)) }); } } catch (e) {}
     if (n % 6 === 0 && (Req || told)) try { song(); } catch (e) { if (told) try { second(); } catch (x) {} }
     if (n % 16 === 8) try { const c = covered(), k = c.level + c.by; if (k !== cover) { cover = k; say({ t: 'cover', ...c }); } } catch (e) {}

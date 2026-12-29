@@ -368,6 +368,8 @@ let barDots = '', barBusy = false; async function peepBar(again) {
   try { const b = home().bounds, r = await host.ask('peep', { x: b.x, y: b.y, w: b.width, h: roomHeight() }, 6000); if (r?.dots && (again || r.dots !== barDots) && barWin && !barWin.isDestroyed()) { barDots = r.dots; barWin.webContents.send('bar', { dots: barDots }); } } catch {} finally { barBusy = false; }
 }
 setInterval(peepBar, 2500);
+/** On a Mac, Mote does not always have the keyboard, so losing it cannot be the only sign that somebody clicked away. A press beside it counts too. */
+function tapped({ x, y }) { if (!win || win.isDestroyed() || pinned || recorder || snipping || Date.now() - focusedAt < 350) return; const b = win.getBounds(); if (!hits.some((r) => x >= b.x + r.x - 4 && x <= b.x + r.x + r.w + 4 && y >= b.y + r.y - 4 && y <= b.y + r.y + r.h + 4)) say('blur'); }
 /** While the page practises its movements at the start, the whole window is unseen. Never for long: if the page forgets, it comes back by itself. */
 let faintT; on('faint', (v) => { clearTimeout(faintT); if (TEST || !win || win.isDestroyed()) return; win.setOpacity(v ? 0 : 1); if (v) faintT = setTimeout(() => { if (win && !win.isDestroyed()) win.setOpacity(1); }, 14000); });
 on('raise', () => { if (win.isVisible()) { front(); win.moveTop(); } });   // another always-on-top window above it would take its clicks
@@ -452,13 +454,13 @@ app.whenReady().then(async () => {
   Object.assign(prefs, readPrefs());
   // The new design hides by itself when a window needs the top of the screen. Whoever had it always there gets this once, and can choose Always again.
   if (!prefs.floats) { prefs.floats = true; if (isWin && !TEST && prefs.stay === 'always' && !prefs.room) prefs.stay = 'auto'; }
-  isle.begin({ say, prefs, savePrefs, describe, quiet: true, busy: calm, bar: () => { aside(); bar(); } });   // the window asks for its settings as soon as it opens, so they must be there first
+  isle.begin({ say, prefs, savePrefs, describe, quiet: true, busy: calm, bar: () => { aside(); bar(); }, tap: tapped });   // the window asks for its settings as soon as it opens, so they must be there first
   session.defaultSession.setPermissionRequestHandler((w, what, cb, d) => cb(w === win?.webContents && !(d.mediaTypes ?? []).includes('audio') && (what === 'media' || (what === 'display-capture' && prefs.look === 'glass'))));   // the camera for the mirror, the picture behind the glass, and nothing else
   // Copy, paste and undo need to exist in a menu on a Mac. Reload, close and the rest of the usual menu have no place in an island.
   Menu.setApplicationMenu(isMac ? Menu.buildFromTemplate([{ label: 'Mote', submenu: [{ role: 'quit', accelerator: '' }] }, { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] }]) : null);
   brain.begin({ tell: (i) => say('brain', { ...i, ollama: ai.viaOllama() }), busy: gaming, quiet: !!TEST });
   mail.begin(prefs, savePrefs); createWindow(); watchPointer(); host.warmUp(); if (prefs.hideShare || prefs.look === 'glass') win.setContentProtection(true);
-  if (!TEST || process.env.MOTE_LIVE) win.webContents.once('did-finish-load', () => isle.begin({ say, prefs, savePrefs, describe, busy: calm, bar: () => { aside(); bar(); } })); else isle.begin({ say, prefs, savePrefs, describe, quiet: true });
+  if (!TEST || process.env.MOTE_LIVE) win.webContents.once('did-finish-load', () => isle.begin({ say, prefs, savePrefs, describe, busy: calm, bar: () => { aside(); bar(); }, tap: tapped })); else isle.begin({ say, prefs, savePrefs, describe, quiet: true });
   const im = nativeImage.createFromPath(path.join(root, isMac ? 'assets/trayTemplate.png' : 'assets/icon.png')); tray = new Tray(im.resize({ width: isMac ? 18 : 32 })); tray.setToolTip('Mote'); trayMenu(); tray.on('click', () => { win.showInactive(); say('toggle'); });
   ready = true; keys(!gaming()); trayMenu();
   for (const t of prefs.timers) armTimer(t);

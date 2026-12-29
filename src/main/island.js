@@ -3,7 +3,7 @@ import { app, clipboard, dialog, nativeImage, powerMonitor, safeStorage, shell, 
 import * as acts from './acts.js'; import * as music from './music.js';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import { isMac, isWin, homeDir, Friendly, run } from './util.js';
-import * as host from './host.js'; import * as clips from './clips.js'; import * as day from './day.js'; import * as share from './share.js'; import * as lyrics from './lyrics.js'; import * as agents from './agents.js'; import * as sky from './sky.js'; import { faceOf, faceOfApp } from './faces.js'; import crypto from 'node:crypto';
+import * as host from './host.js'; import * as clips from './clips.js'; import * as day from './day.js'; import * as share from './share.js'; import * as lyrics from './lyrics.js'; import * as agents from './agents.js'; import * as sky from './sky.js'; import { coverOf, faceOf, faceOfApp } from './faces.js'; import crypto from 'node:crypto';
 import { startWatch, stopWatch, setAlerts } from './watch.js'; import { watchMoves, moves, moveBack, stopMoves } from './moves.js';
 let say, prefs, savePrefs, describe, busy = () => {}, onBar = () => {}, front = '', song = null, closed = [], cover = 0, grip = false, held = false, quietUntil = 0, dayT, told = new Set(), muted = false, access = null;
 export const DEFAULTS = { acts: true, home: 'top', hover: true, clips: true, alerts: 'off', alertApps: [], alertSeen: [], calendars: [], ownCalendar: false, shelf: [], hideShare: false, receive: false, code: null, lights: true, claude: false, claudeKey: null, stay: isMac ? 'always' : 'auto', look: 'black', lyrics: true, verse: false, weather: true, city: null, leave: true, room: false, size: 'fit', brain: 'pc', mails: [], away: [] };
@@ -32,7 +32,7 @@ const sleeves = new Map(); async function sleeve(track) {
   if (!/^spotify:track:[A-Za-z0-9]{22}$/.test(track)) return null; if (sleeves.has(track)) return sleeves.get(track); if (sleeves.size > 20) sleeves.delete(sleeves.keys().next().value);
   try { const o = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(track)}`, { signal: AbortSignal.timeout(9000) }).then((r) => (r.ok ? r.json() : null)), u = new URL(o?.thumbnail_url ?? 'x:'); if (u.protocol !== 'https:' || !/(^|\.)(scdn\.co|spotifycdn\.com)$/.test(u.hostname)) return null; const b = Buffer.from(await fetch(u, { signal: AbortSignal.timeout(9000) }).then((r) => r.arrayBuffer())); sleeves.set(track, b); return b; } catch (e) { console.error('sleeve', e.message); return null; }
 }
-let askedAt = 0;
+let askedAt = 0, bareT, onTap = () => {};
 /** On a Mac, everyday apps fill the screen too. With Always, Mote stays there, except over a game, or over the app whose film or music is playing. A short pause does not bring it back at once. */
 let full = 0, fullBy = '', fullGame = false, from = '', stoppedAt = 0, coverT; const plain = (a) => String(a ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), sameApp = (a, b) => { a = plain(a); b = plain(b); return !!a && !!b && (a.startsWith(b) || b.startsWith(a)); };
 function seeCover() {
@@ -45,6 +45,7 @@ function heard(m) {
       if (!m.on) { song = null; say('media', null); if (isMac) seeCover(); return; } if (song?.playing && !m.playing) stoppedAt = Date.now(); from = m.app; if (isMac) queueMicrotask(seeCover);
       const same = song && song.song === m.song, s = { ...m, app: niceApp(m.app), art: same ? song.art : null, glow: same ? song.glow : null, tint: same ? song.tint : '#e8e8ed', fresh: !same };
       if (m.art) dress(s, Buffer.from(m.art, 'base64')); else if (m.track && !s.art) sleeve(m.track).then((b) => { if (b && song?.song === m.song && !song.art) { dress(song, b); say('media', song); } });
+      if (!same) { clearTimeout(bareT); if (!m.art) bareT = setTimeout(() => { if (song?.song === m.song && !song.art) coverOf(song).then((b) => { if (b && song?.song === m.song && !song.art) { dress(song, b); say('media', song); } }); }, 1800); }
       delete s.t; const id = m.app; s.icon = same ? song.icon : null; song = s; say('media', s); song.fresh = false; if (!s.icon) host.appIcon(id).then((i) => { if (i && song === s) { s.icon = i; say('media', s); } }); return;
     }
     case 'clip': if (waiting && !m.secret) seek(); if (!prefs.clips) return; if (m.secret) return; clips.take(describe).then((c) => c && say('clips')).catch((e) => console.error('clips', e.message)); return;
@@ -54,6 +55,7 @@ function heard(m) {
     case 'mic': return acts.heardMic(m);
     case 'drag': return say('dragging', m.on);
     case 'press': return say('press');
+    case 'tap': return onTap(m);
     case 'notch': // Without a notch, whatever is always in the middle of the menu bar lies on top of somebody's menus. So there it shows only while something is going on, unless it is chosen again.
       if (isMac && !m.h && !prefs.noNotch) { prefs.noNotch = true; if (prefs.stay === 'always') { prefs.stay = 'auto'; say('settings'); } savePrefs(); } return say('notch', { w: m.w, h: m.h });
     case 'alerts': access = m.access; muted = !!m.muted; return say('settings');
@@ -144,6 +146,7 @@ export const calls = {
 };
 const places = () => ['desktop', 'downloads', 'documents'].map((p) => app.getPath(p));
 export function begin(o) {
+  if (o.tap) onTap = o.tap;
   ({ say, prefs, savePrefs, describe } = o); music.begin({ prefs, save: savePrefs, song: () => song, open: async () => { const l = await host.installedApps().catch(() => []), a = l.find((x) => /^spotify$/i.test(x.name)); if (!a) return false; host.openApp(a.id); return true; } }); busy = o.busy ?? busy; onBar = o.bar ?? onBar; if (o.quiet) return; if (prefs.clips) clips.load();
   startWatch(heard, prefs.alerts === 'off' ? 'off' : 'on'); if (isWin) watchMoves(places()); listen(); if (prefs.claude && prefs.claudeKey) agents.serve(prefs.claudeKey, (m) => { say('claude', m); acts.push(); });
   acts.begin({ tell: (l) => say('acts', l), on: () => prefs.acts !== false, claude: () => (prefs.claude ? agents.list() : []), limit: () => (prefs.claude ? agents.limit() : null), done: (d) => say('loaded', d), back: () => say('claude-back'), dir: isWin ? app.getPath('downloads') : null });   // on a Mac, looking into Downloads would bring up a question nobody expects

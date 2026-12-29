@@ -1,6 +1,6 @@
 // The icon of the app a message is from. Phone Link shows every message of a phone under its own name, but notes with each one which app on the phone it came from.
 // That app's icon is asked for once at Apple's public App Store list, by the app's id alone, and kept on this computer from then on.
-import fs from 'node:fs'; import path from 'node:path'; import { app, nativeImage } from 'electron'; import { isMac, isWin } from './util.js'; import * as host from './host.js';
+import fs from 'node:fs'; import path from 'node:path'; import { app, nativeImage } from 'electron'; import { isMac, isWin } from './util.js'; import * as host from './host.js'; import { tidy } from './lyrics.js';
 const ID = /^[A-Za-z0-9][\w-]*(\.[\w-]+){1,8}$/, had = new Map(), dir = () => path.join(app.getPath('userData'), 'faces');
 /** The same apps have other ids on an Android phone, and none at all on the web. */
 const SAME = { 'com.whatsapp': 'net.whatsapp.WhatsApp', 'com.instagram.android': 'com.burbn.instagram', 'org.telegram.messenger': 'ph.telegra.Telegraph', 'com.facebook.orca': 'com.facebook.Messenger', 'com.facebook.katana': 'com.facebook.Facebook', 'com.snapchat.android': 'com.toyopagroup.picaboo', 'com.ss.android.ugc.trill': 'com.zhiliaoapp.musically', 'com.twitter.android': 'com.atebits.Tweetie2', 'com.discord': 'com.hammerandchisel.discord', 'com.google.android.gm': 'com.google.Gmail', 'com.google.android.youtube': 'com.google.ios.youtube', 'com.spotify.music': 'com.spotify.client' };
@@ -21,6 +21,12 @@ async function store(id, places) {
   } return null;
 }
 const phone = (id, places) => { if (!had.has(id)) { const p = store(id, places).catch((e) => { console.info('no icon for', id, e.message.slice(0, 80)); return null; }); had.set(id, p); p.then((v) => { if (!v) setTimeout(() => had.delete(id), 36e5).unref?.(); }); } return had.get(id); };
+/** The cover of a song whose player hands none over, from Apple's public list. Only the very same song by the same artist counts, so a wrong picture never shows. */
+const sleeves = new Map(); export async function coverOf({ title, artist, dur }) {
+  const flat = (x) => String(x ?? '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), c = tidy(title ?? '', artist ?? ''), key = `${flat(c.title)}|${flat(c.artist)}`; if (!flat(c.title) || !flat(c.artist) || dur > 1200) return null; if (sleeves.has(key)) return sleeves.get(key); if (sleeves.size > 30) sleeves.delete(sleeves.keys().next().value);
+  const p = (async () => { const r = await fetch(`https://itunes.apple.com/search?${new URLSearchParams({ term: `${c.title} ${c.artist}`, entity: 'song', limit: '12' })}`, { signal: AbortSignal.timeout(8000) }); if (!r.ok) return null; const h = (await r.json()).results?.find((x) => flat(tidy(x.trackName ?? '', '').title) === flat(c.title) && (flat(x.artistName).includes(flat(c.artist)) || flat(c.artist).includes(flat(x.artistName))));
+    const u = h?.artworkUrl100?.replace('100x100', '400x400'); if (!u || !/^https:\/\/[\w.-]+\.mzstatic\.com\//.test(u)) return null; const i = await fetch(u, { signal: AbortSignal.timeout(8000) }), b = Buffer.from(await i.arrayBuffer()); return i.ok && b.length < 2e6 ? b : null; })().catch((e) => { console.info('no cover:', e.message.slice(0, 80)); sleeves.delete(key); return null; }); sleeves.set(key, p); return p;
+}
 /** Never keeps a message waiting: what is not here in time is here for the next one. */
 export async function faceOf(a, places = [], ms = 1500) {
   const find = async () => { const id = await note(a.id); return (id && (await phone(id, places))) || (await host.appIcon(a.aumid)); }; return Promise.race([find().catch(() => null), new Promise((r) => setTimeout(r, ms, null))]);

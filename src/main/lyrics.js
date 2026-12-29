@@ -2,7 +2,8 @@
 const had = new Map(), API = 'https://lrclib.net/api';
 export function parse(lrc) { const out = []; for (const l of String(lrc).split('\n')) { const text = l.replace(/\[[^\]]*\]/g, '').replace(/<\d+:\d+[.:]\d+>/g, '').trim(); for (const m of l.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)) out.push({ t: +m[1] * 60 + parseFloat(m[2].replace(':', '.')), text }); } return out.sort((a, b) => a.t - b.t); }
 /** Video titles carry extra words that no lyrics library knows. */
-export function tidy(title, artist = '') {
+export function tidy(title, artist) {
+  title = String(title ?? ''); artist = String(artist ?? '');
   let t = title.replace(/\s*[([{][^)\]}]*(official|video|audio|lyrics?|visuali[sz]er|remaster(ed)?|live|hd|4k|mv|feat\.?|ft\.?|prod\.?|with)[^)\]}]*[)\]}]/gi, '').replace(/\s+(feat\.?|ft\.?)\s.*$/i, '').replace(/\s*[-|]\s*(official|remaster(ed)?|\d{4} remaster|lyrics?|topic).*$/i, '').trim(), a = artist.replace(/\s*-\s*Topic$|VEVO$/i, '').split(/,|;| & | x /)[0].trim();
   const m = /^(.{2,60}?)\s+[-–—]\s+(.{2,})$/.exec(t); if (m && (!a || !t.toLowerCase().startsWith(a.toLowerCase() + ' -') ? /youtube|vevo|records|music|channel/i.test(artist) || !a || m[1].toLowerCase().includes(a.toLowerCase()) : true)) { a = m[1]; t = m[2]; } return { title: t.replace(/^["“]|["”]$/g, '') || title, artist: a };
 }
