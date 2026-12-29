@@ -278,3 +278,10 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 3 | A message is held up by a slow connection | After a second and a half it shows without | In the code |
 | 4 | A message contains something that looks like an app id | Only the part Windows adds is read, never the words, and an id has to look like one | Tested |
 | 5 | Windows changes how it keeps messages | Then it is the icon of Phone Link | Tested with a message that is not there |
+
+## Found on a real MacBook (29 December, after 0.10.0)
+| | What could happen | What Mote does | Checked |
+|---|---|---|---|
+| 1 | Every app has the same blank icon on a Mac. This was a real bug: the usual way hands out a placeholder there | The Mac draws the icon itself, large enough for a sharp screen | Photographed with the real Spotify on a real Mac |
+| 2 | Deleted files are missing from Undo on a Mac. This was a real bug: newer Macs refuse to name the things in the Trash one by one | All names are asked for at once | Tested with deleted files on a real Mac |
+| 3 | A check passes although what came back is wrong | The checks now compare the icons with each other and look for the file that was deleted | Both fail with the old code |

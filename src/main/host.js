@@ -116,7 +116,9 @@ async function readApps() {
 }
 const calm = !!process.env.MOTE_CALM;   // see main.js: a calm test opens nothing
 /** The app's own icon, as a picture for the page. Asked for once per app. */
-const faces = new Map(); export function appIcon(id) { if (!id) return Promise.resolve(null); if (!faces.has(id)) faces.set(id, (async () => { try { if (isWin) { const { png } = await ask('appicon', { key: id }, 8000); return png ? `data:image/png;base64,${png}` : null; } if (isMac) { const p = [id, `/Applications/${id}.app`, `/System/Applications/${id}.app`].find((x) => x.startsWith('/') && fs.existsSync(x)); return p ? (await app.getFileIcon(p, { size: 'normal' })).toDataURL() : null; } } catch (e) { console.info('no icon for', id, e.message.slice(0, 80)); } return null; })()); return faces.get(id); }
+/** Electron only hands out a Mac icon of 32 points, which is a blur on a sharp screen. The Mac itself draws it at any size. */
+const macIcon = async (p) => { try { const s = (await run('osascript', ['-l', 'JavaScript', '-e', `ObjC.import('AppKit'); function run(a) { const n = 192, r = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, n, n, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0), i = $.NSWorkspace.sharedWorkspace.iconForFile(a[0]); $.NSGraphicsContext.saveGraphicsState; $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(r)); i.drawInRectFromRectOperationFraction($.NSMakeRect(0, 0, n, n), $.NSZeroRect, 2, 1); $.NSGraphicsContext.restoreGraphicsState; return ObjC.unwrap(r.representationUsingTypeProperties(4, $()).base64EncodedStringWithOptions(0)); }`, p])).trim(); if (/^iVBOR/.test(s)) return `data:image/png;base64,${s}`; console.info('no sharp icon', s.slice(0, 80)); } catch (e) { console.info('no sharp icon', String(e.message).slice(0, 120)); } return null; };
+const faces = new Map(); export function appIcon(id) { if (!id) return Promise.resolve(null); if (!faces.has(id)) faces.set(id, (async () => { try { if (isWin) { const { png } = await ask('appicon', { key: id }, 8000); return png ? `data:image/png;base64,${png}` : null; } if (isMac) { const p = [id, `/Applications/${id}.app`, `/System/Applications/${id}.app`].find((x) => x.startsWith('/') && fs.existsSync(x)); return p ? (await macIcon(p)) ?? (await app.getFileIcon(p, { size: 'normal' })).toDataURL() : null; } } catch (e) { console.info('no icon for', id, e.message.slice(0, 80)); } return null; })()); return faces.get(id); }
 export function openApp(id) {
   if (calm) return;
   if (isWin) spawn('explorer.exe', [`shell:AppsFolder\\${id}`], { detached: true, stdio: 'ignore' }).unref();
@@ -154,7 +156,8 @@ export const useOutput = (key) => ask('useout', { key }, 5000);
 export async function binned(max = 12) {
   if (isWin) return (await ask('binned', { max }, 10000)).list;
   if (!isMac) return [];
-  const t = await osa('set o to ""\ntell application "Finder"\nrepeat with i in (items of trash)\nset o to o & (name of i) & linefeed\nend repeat\nend tell\no'); return t.split('\n').filter(Boolean).slice(-max).reverse().map((name) => ({ id: name, name, from: '', at: null }));
+  const t = await osa('set AppleScript\'s text item delimiters to linefeed\ntell application "Finder" to set l to name of every item of trash\nl as text');   // all at once: asked one by one, newer Macs refuse
+  return t.split('\n').filter(Boolean).slice(-max).reverse().map((name) => ({ id: name, name, from: '', at: null }));
 }
 export async function unbin(id) {
   if (isWin) return (await ask('unbin', { key: id }, 20000)).path;

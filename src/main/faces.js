@@ -1,6 +1,6 @@
 // The icon of the app a message is from. Phone Link shows every message of a phone under its own name, but notes with each one which app on the phone it came from.
 // That app's icon is asked for once at Apple's public App Store list, by the app's id alone, and kept on this computer from then on.
-import fs from 'node:fs'; import path from 'node:path'; import { app, nativeImage } from 'electron'; import { isWin } from './util.js'; import * as host from './host.js';
+import fs from 'node:fs'; import path from 'node:path'; import { app, nativeImage } from 'electron'; import { isMac, isWin } from './util.js'; import * as host from './host.js';
 const ID = /^[A-Za-z0-9][\w-]*(\.[\w-]+){1,8}$/, had = new Map(), dir = () => path.join(app.getPath('userData'), 'faces');
 /** The same apps have other ids on an Android phone, and none at all on the web. */
 const SAME = { 'com.whatsapp': 'net.whatsapp.WhatsApp', 'com.instagram.android': 'com.burbn.instagram', 'org.telegram.messenger': 'ph.telegra.Telegraph', 'com.facebook.orca': 'com.facebook.Messenger', 'com.facebook.katana': 'com.facebook.Facebook', 'com.snapchat.android': 'com.toyopagroup.picaboo', 'com.ss.android.ugc.trill': 'com.zhiliaoapp.musically', 'com.twitter.android': 'com.atebits.Tweetie2', 'com.discord': 'com.hammerandchisel.discord', 'com.google.android.gm': 'com.google.Gmail', 'com.google.android.youtube': 'com.google.ios.youtube', 'com.spotify.music': 'com.spotify.client' };
@@ -26,4 +26,4 @@ export async function faceOf(a, places = [], ms = 1500) {
   const find = async () => { const id = await note(a.id); return (id && (await phone(id, places))) || (await host.appIcon(a.aumid)); }; return Promise.race([find().catch(() => null), new Promise((r) => setTimeout(r, ms, null))]);
 }
 /** The icon of an app that was closed. */
-export async function faceOfApp({ id, exe }) { try { const i = id && (await host.appIcon(id)); if (i) return i; if (exe && fs.existsSync(exe)) { const n = await app.getFileIcon(exe, { size: 'normal' }); return n.isEmpty() ? null : n.toDataURL(); } } catch {} return null; }
+export async function faceOfApp({ id, exe }) { try { const i = (await host.appIcon(id)) ?? (isMac && exe ? await host.appIcon(exe) : null); if (i) return i; if (exe && fs.existsSync(exe)) { const n = await app.getFileIcon(exe, { size: 'normal' }); return n.isEmpty() ? null : n.toDataURL(); } } catch {} return null; }
