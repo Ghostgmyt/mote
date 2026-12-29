@@ -312,3 +312,20 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 5 | A call cannot be answered | Calls and what Windows itself says are never touched | Tested |
 | 6 | Mote is ended the hard way and then removed | Its uninstaller puts the pop-ups back | In the code |
 | 7 | Somebody wants both | Settings, Only in Mote | In the code |
+
+## Calls on the Mac, and videos in a full-screen browser
+
+| # | What could happen | What Mote does | Checked |
+| --- | --- | --- | --- |
+| 1 | A YouTube page in a full-screen browser counts as a film, so Mote hides | The browser's strip of tabs along the top shows it is a page | Tested with pretend windows; the strip was seen on a real Mac |
+| 2 | Mote lies over a real full-screen video | Without that strip it hides, and it also hides when in doubt | Tested with pretend windows only |
+| 3 | A video or a song looks like a call | Only an app that takes sound in counts, or a meeting app that gives sound out for a while | Tested with a pretend list |
+| 4 | A ping from Teams looks like a call | It has to last for three looks, about nine seconds | Tested with a pretend list |
+| 5 | A voice message in a chat looks like a call | Sound out counts only for Teams, Zoom, Webex and FaceTime | Tested with a pretend list |
+| 6 | Muting ends the call | Sound in or out keeps it going, and one silent look is forgiven | Tested with a pretend list |
+| 7 | The helper of an app is shown instead of the app | Its name is followed up to the app itself | Tested in part on a real Mac |
+| 8 | The Mac's own listening for Siri counts as a call | Only apps with a place in the Dock count | Tested with a pretend list |
+| 9 | Looking costs power | One look every three seconds, and only at apps that matter | To be measured on the Mac |
+| 10 | Somebody fears Mote listens | It reads one yes or no per app. Nothing is recorded, and no permission is asked for | In the code |
+| 11 | An icon arrives after the call has ended | It is thrown away | Tested |
+| 12 | A video has no picture | The browser's icon stands for it | In the code |

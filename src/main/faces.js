@@ -32,5 +32,10 @@ const sleeves = new Map(); export async function coverOf({ title, artist, dur })
 export async function faceOf(a, places = [], ms = 1500, onSender = () => {}) {
   const find = async () => { const n = await note(a.id), id = n?.app; if (n?.sender) onSender(n.sender); return (id && (await phone(id, places))) || (await host.appIcon(a.aumid)); }; return Promise.race([find().catch(() => null), new Promise((r) => setTimeout(r, ms, null))]);
 }
+/** The app that holds the microphone: its icon, small, and its real name. Apps from the Microsoft Store are only known by their family there. */
+export async function faceOfMic({ exe, fam }) {
+  const a = fam ? (await host.installedApps().catch(() => [])).find((x) => x.id.startsWith(`${fam}!`)) : null, i = await faceOfApp({ id: a?.id ?? (fam ? `${fam}!App` : null), exe }); if (!i) return a ? { name: a.name } : null;
+  const n = nativeImage.createFromDataURL(i); return { name: a?.name, icon: n.isEmpty() ? null : n.resize({ width: 64, height: 64, quality: 'best' }).toDataURL() };
+}
 /** The icon of an app that was closed. */
 export async function faceOfApp({ id, exe }) { try { const i = (await host.appIcon(id)) ?? (isMac && exe ? await host.appIcon(exe) : null); if (i) return i; if (exe && fs.existsSync(exe)) { const n = await app.getFileIcon(exe, { size: 'normal' }); return n.isEmpty() ? null : n.toDataURL(); } } catch {} return null; }

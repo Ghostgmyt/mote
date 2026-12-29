@@ -3,7 +3,7 @@ import { app, clipboard, dialog, nativeImage, powerMonitor, safeStorage, shell, 
 import * as acts from './acts.js'; import * as music from './music.js';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import { isMac, isWin, homeDir, Friendly, run } from './util.js';
-import * as host from './host.js'; import * as clips from './clips.js'; import * as day from './day.js'; import * as share from './share.js'; import * as lyrics from './lyrics.js'; import * as agents from './agents.js'; import * as sky from './sky.js'; import * as once from './once.js'; import { coverOf, faceOf, faceOfApp } from './faces.js'; import crypto from 'node:crypto';
+import * as host from './host.js'; import * as clips from './clips.js'; import * as day from './day.js'; import * as share from './share.js'; import * as lyrics from './lyrics.js'; import * as agents from './agents.js'; import * as sky from './sky.js'; import * as once from './once.js'; import { coverOf, faceOf, faceOfApp, faceOfMic } from './faces.js'; import crypto from 'node:crypto';
 import { startWatch, stopWatch, setAlerts } from './watch.js'; import { watchMoves, moves, moveBack, stopMoves } from './moves.js';
 let say, prefs, savePrefs, describe, busy = () => {}, onBar = () => {}, front = '', song = null, closed = [], cover = 0, grip = false, held = false, quietUntil = 0, dayT, told = new Set(), muted = false, access = null;
 export const DEFAULTS = { acts: true, home: 'top', hover: true, clips: true, alerts: 'off', alertApps: [], alertSeen: [], calendars: [], ownCalendar: false, shelf: [], hideShare: false, receive: false, code: null, lights: true, claude: false, claudeKey: null, stay: isMac ? 'always' : 'auto', look: 'black', lyrics: true, verse: false, weather: true, city: null, leave: true, room: false, size: 'fit', brain: 'pc', mails: [], away: [], once: true, hushed: {} };
@@ -39,10 +39,10 @@ async function bare(id, i) {
   clearTimeout(bareT); if (i < 3) bareT = setTimeout(bare, [1800, 3500, 7000][i], id, i + 1);
 }
 let askedAt = 0, bareT, onTap = () => {};
-/** On a Mac, everyday apps fill the screen too. With Always, Mote stays there, except over a game, or over the app whose film or music is playing. A short pause does not bring it back at once. */
-let full = 0, fullBy = '', fullGame = false, from = '', stoppedAt = 0, coverT; const plain = (a) => String(a ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), sameApp = (a, b) => { a = plain(a); b = plain(b); return !!a && !!b && (a.startsWith(b) || b.startsWith(a)); };
+/** On a Mac, everyday apps fill the screen too. With Always, Mote stays there, except over a game, or over the app whose film or music is playing. A page in a browser is no film, even while a video plays on it. A short pause does not bring it back at once. */
+let full = 0, fullBy = '', fullGame = false, fullPage = false, from = '', stoppedAt = 0, coverT; const plain = (a) => String(a ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), sameApp = (a, b) => { a = plain(a); b = plain(b); return !!a && !!b && (a.startsWith(b) || b.startsWith(a)); };
 function seeCover() {
-  clearTimeout(coverT); const left = song && !song.playing ? 30000 - (Date.now() - stoppedAt) : 0, watching = !!song && sameApp(from, fullBy) && (song.playing || left > 0), v = full === 2 && prefs.stay === 'always' && !fullGame && !watching ? 0 : full;
+  clearTimeout(coverT); const left = song && !song.playing ? 30000 - (Date.now() - stoppedAt) : 0, watching = !!song && !fullPage && sameApp(from, fullBy) && (song.playing || left > 0), v = full === 2 && prefs.stay === 'always' && !fullGame && !watching ? 0 : full;
   if (full === 2 && watching && !song.playing) coverT = setTimeout(seeCover, left + 50); if (v === cover) return; cover = v; if (cover === 2) busy(); onBar(); say('cover', cover);
 }
 function heard(m) {
@@ -57,9 +57,9 @@ function heard(m) {
     }
     case 'clip': if (waiting && !m.secret) seek(); if (!prefs.clips) return; if (m.secret) return; clips.take(describe).then((c) => c && say('clips')).catch((e) => console.error('clips', e.message)); return;
     case 'closed': { if (/(electron|mote|setup|install|unins|update)[^\\/]*$/i.test(m.exe)) return; closed = [{ ...m, at: Date.now() }, ...closed.filter((c) => c.exe !== m.exe)].slice(0, 8); return say('undo'); }
-    case 'cover': if (isMac) { full = m.level; fullBy = m.by ?? ''; fullGame = !!m.game; return seeCover(); } cover = m.level; grip = !!m.grip; held = !!m.held; say('grip', { grip, held }); if (cover === 2) busy(); onBar(); return say('cover', m.level);
+    case 'cover': if (isMac) { full = m.level; fullBy = m.by ?? ''; fullGame = !!m.game; fullPage = !!m.page; return seeCover(); } cover = m.level; grip = !!m.grip; held = !!m.held; say('grip', { grip, held }); if (cover === 2) busy(); onBar(); return say('cover', m.level);
     case 'front': front = m.app ?? ''; say('front', front); return onBar();
-    case 'mic': return acts.heardMic(m);
+    case 'mic': return acts.heardMic(m, faceOfMic);
     case 'drag': return say('dragging', m.on);
     case 'press': return say('press');
     case 'tap': return onTap(m);

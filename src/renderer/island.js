@@ -112,18 +112,20 @@ export const setTall = (t) => { tall = t; if (mode === 'open') { move('open'); }
 let faces = '', extra = '', secT = null;
 const art = (src) => Object.assign(el('img'), { src, alt: '' }), span = (ms) => { const m = Math.max(1, Math.ceil(ms / 6e4)), h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? `${d}d ${h % 24}h` : h ? `${h}h ${m % 60}m` : `${m}m`; }, weight = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : n < 1e9 ? `${Math.round(n / 1e6)} MB` : `${(n / 1e9).toFixed(1)} GB`);
 const when = (t) => { const d = new Date(t); return t - Date.now() > 20 * 36e5 ? d.toLocaleDateString([], { weekday: 'long' }) : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+/** A video in a browser often comes without a picture. Then the browser's own icon stands for it. */
+export const cover = (s) => s.art || (/safari|edge|chrome|firefox|opera|brave|vivaldi|^arc$/i.test(s.app ?? '') && s.icon) || null;
 /** What one of them looks like: on the left, on the right, and alone in the little circle. */
 const LOOK = {
   rec: () => [el('i', 'rec'), el('span', 'n'), el('i', 'rec')], job: () => [svg('sparkles'), ring(0.05, '#fff'), ring(0.05, '#fff')], timer: () => [ring(1), el('span', 'n'), ring(1)],
-  event: () => [svg('calendar'), el('span', 'n'), svg('calendar')], call: () => { const c = () => { const i = el('i', 'on-air'); i.append(svg('mic')); return i; }; return [c(), el('span', 'n'), c()]; },
-  song: () => { const v = wave(), c = () => (live.song.art ? art(live.song.art) : svg('music')); v.style.setProperty('--tint', live.song.tint); return [c(), v, c()]; },
+  event: () => [svg('calendar'), el('span', 'n'), svg('calendar')], call: (x) => { const c = () => { const i = el('i', 'on-air'); i.append(svg('mic')); return i; }, face = () => (x.icon ? art(x.icon) : c()), v = wave(); v.classList.add('talk'); return [face(), el('span', 'n go'), ...(x.call ? [v] : x.icon ? [c()] : []), face()]; },
+  song: () => { const v = wave(), c = () => (cover(live.song) ? art(cover(live.song)) : svg('music')); v.style.setProperty('--tint', live.song.tint); return [c(), v, c()]; },
   claude: () => [svg('bot'), el('span', 'n soft'), svg('bot')], limit: () => [svg('bot'), el('span', 'n'), ring(1, 'var(--bad)'), ring(1, 'var(--bad)')], download: () => [svg('file-down'), el('span', 'n'), svg('file-down')],
 };
-const sign = (a) => (a ? [a.id, a.app, a.id === 'song' && [live.song.song, !!live.song.art, live.song.tint]].join() : '');
+const sign = (a) => (a ? [a.id, a.app, a.call, !!a.icon, a.id === 'song' && [live.song.song, !!live.song.art, !!cover(live.song), live.song.tint]].join() : '');
 function drawCompact() {
   const all = acts(), [one, two] = all, [a, b] = $('compact').querySelectorAll('.slot'), key = `${sign(one)}|${live.at}`; body.classList.toggle('sung', one?.id === 'song'); $('compact').classList.toggle('mute', one?.id !== 'song'); compactW = one && !['song', 'job'].includes(one.id) ? Math.max(mine.w, Math.round(mine.h * 6.6)) : mine.w;   // it keeps its shape when a song starts, and only words need a little more
-  if (key !== faces) { faces = key; a.replaceChildren(); b.replaceChildren(); if (one) { const p = LOOK[one.id](); a.append(p[0]); b.append(...p.slice(1, -1)); } else if (side()) a.append(svg('sparkles')); }
-  if (two && sign(two) !== extra) { extra = sign(two); bub.replaceChildren(LOOK[two.id]().at(-1)); bub.dataset.id = two.id; if (pop.to) pop.kick(-3); } popped();
+  if (key !== faces) { faces = key; a.replaceChildren(); b.replaceChildren(); if (one) { const p = LOOK[one.id](one); a.append(p[0]); b.append(...p.slice(1, -1)); } else if (side()) a.append(svg('sparkles')); }
+  if (two && sign(two) !== extra) { extra = sign(two); bub.replaceChildren(LOOK[two.id](two).at(-1)); bub.dataset.id = two.id; if (pop.to) pop.kick(-3); } popped();
   clearInterval(secT); secT = all.slice(0, 2).some((x) => ['call', 'limit', 'event'].includes(x.id)) ? setInterval(tick, 1000) : null; tick();
 }
 /** The second activity pops out beside the island, the way it does on an iPhone, and slips back behind it when the island opens. */
@@ -147,10 +149,11 @@ export function tick() {
   put(one, $('compact')); if (two && bub.dataset.id === two.id) put(two, bub);
 }
 // The little bars. In the small island, which is there all day, they move in plain steps: gliding between them makes the whole window be drawn sixty times a second. Where somebody is looking, they glide.
-let beatT; const beatOn = () => live.song?.playing && !still.matches && document.querySelector('.layer.on .wave, #inner.on .wave');
+// In a call the bars only say that it is going on. Nothing listens to it.
+let beatT; const waving = () => (still.matches ? [] : [...document.querySelectorAll('.layer.on .wave, #inner.on .wave')].filter((v) => live.song?.playing || v.classList.contains('talk')));
 export function beat() {
-  clearInterval(beatT); beatT = null; const all = document.querySelectorAll('.wave i'); if (!beatOn()) { all.forEach((i) => { i.style.transform = ''; }); return; }
-  const step = () => { const t = performance.now() / 1000; for (const wv of document.querySelectorAll('.layer.on .wave, #inner.on .wave')) [...wv.children].forEach((i, k) => { i.style.transform = `scaleY(${(0.26 + 0.68 * Math.abs(Math.sin(t * (2.1 + k * 0.63) + k * 1.7) * Math.cos(t * 1.3 + k))).toFixed(2)})`; }); };
+  clearInterval(beatT); beatT = null; const all = document.querySelectorAll('.wave i'); all.forEach((i) => { i.style.transform = ''; }); if (!waving().length) return;
+  const step = () => { const t = performance.now() / 1000; for (const wv of waving()) [...wv.children].forEach((i, k) => { i.style.transform = `scaleY(${(0.26 + 0.68 * Math.abs(Math.sin(t * (2.1 + k * 0.63) + k * 1.7) * Math.cos(t * 1.3 + k))).toFixed(2)})`; }); };
   const easy = mode === 'compact'; body.classList.toggle('easy', easy); step(); beatT = setInterval(step, easy ? 110 : 150);
 }
 

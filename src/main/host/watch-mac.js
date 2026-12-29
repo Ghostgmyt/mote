@@ -39,12 +39,39 @@ function song() {
   if (has && name !== lastSong && art.length < 4e6) { o.art = js(art.base64EncodedStringWithOptions(0)); lastSong = name; }
   say(o);
 }
+// Which app is in a call. The Mac itself keeps a list of the apps that use its sound, and whether each one takes sound in or gives sound out. Only that yes or no is read. Nothing is ever listened to, and it needs no permission.
+let sound = false; try {
+  ObjC.bindFunction('AudioObjectGetPropertyDataSize', ['int', ['unsigned int', 'void *', 'unsigned int', 'void *', 'void *']]); ObjC.bindFunction('AudioObjectGetPropertyData', ['int', ['unsigned int', 'void *', 'unsigned int', 'void *', 'void *', 'void *']]);
+  $.NSBundle.bundleWithPath('/System/Library/Frameworks/CoreAudio.framework').load; sound = true;
+} catch (e) {}
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const nums = (d) => { const s = ObjC.unwrap(d.base64EncodedStringWithOptions(0)).replace(/=+$/, ''), b = [], o = []; let n = 0, k = 0; for (const c of s) { n = (n << 6) | B64.indexOf(c); k += 6; if (k >= 8) { k -= 8; b.push((n >> k) & 255); } n &= 0xffff; } for (let i = 0; i + 3 < b.length; i += 4) o.push((b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24) >>> 0); return o; };
+const pack = (l) => { const b = []; for (const v of l) b.push(v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24); let s = ''; for (let i = 0; i < b.length; i += 3) { const n = b[i] << 16 | (b[i + 1] || 0) << 8 | (b[i + 2] || 0); s += B64[n >> 18 & 63] + B64[n >> 12 & 63] + (i + 1 < b.length ? B64[n >> 6 & 63] : '=') + (i + 2 < b.length ? B64[n & 63] : '='); } return $.NSMutableData.alloc.initWithBase64EncodedStringOptions(s, 0); };
+const four = (s) => (s.charCodeAt(0) << 24 | s.charCodeAt(1) << 16 | s.charCodeAt(2) << 8 | s.charCodeAt(3)) >>> 0;
+let ask = (id, what) => { const a = pack([four(what), four('glob'), 0]), n = pack([0]); if ($.AudioObjectGetPropertyDataSize(id, a.mutableBytes, 0, null, n.mutableBytes)) return []; const size = nums(n)[0]; if (!size) return []; const d = $.NSMutableData.dataWithLength(size); return $.AudioObjectGetPropertyData(id, a.mutableBytes, 0, null, n.mutableBytes, d.mutableBytes) ? [] : nums(d); };
+/** The app somebody would name. The sound itself is often in a helper: com.microsoft.teams2.modulehost belongs to Microsoft Teams, and what WebKit plays belongs to Safari. */
+let owner = (pid) => {
+  const p = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid); if (!p || p.isNil()) return null; let id = js(p.bundleIdentifier) || ''; if (/^com\.apple\.WebKit/.test(id)) id = 'com.apple.Safari'; if (/^com\.apple\.avconferenced/.test(id)) id = 'com.apple.FaceTime';
+  for (; id.split('.').length > 2; id = id.slice(0, id.lastIndexOf('.'))) { const l = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id); for (let i = 0; i < l.count; i++) { const a = l.objectAtIndex(i), name = js(a.localizedName) || ''; if (Number(a.activationPolicy) === 0 && a.bundleURL && !a.bundleURL.isNil()) return /^(Mote|Mote Test|Electron)$/.test(name) ? null : { name, path: js(a.bundleURL.path) }; } } return null;
+};
+// Meeting apps give out sound for longer than a moment only in a meeting. So one that was joined with the microphone off counts too.
+const MEETS = /teams|zoom|webex|facetime/i, kin = new Map(); let talk = null, quiet = 0, heardOut = 0, looks = 0;
+function calls() {
+  const l = ask(1, 'prs#'), here = new Set(l); looks++; for (const id of [...kin.keys()]) if (!here.has(id)) kin.delete(id); for (const id of l) if (!kin.has(id) || (!kin.get(id) && looks % 20 === 0)) kin.set(id, owner(ask(id, 'ppid')[0]));
+  const on = (id, what) => ask(id, what)[0] === 1, of = (f) => [...kin].filter(([, a]) => a && f(a)); let now = null;
+  if (talk && of((a) => a.path === talk.path).some(([id]) => on(id, 'piri') || on(id, 'piro'))) now = talk;
+  if (!now) { const m = ask(1, 'dIn ')[0], open = m ? on(m, 'gone') : false, hit = of((a) => open || MEETS.test(a.name)).find(([id]) => on(id, 'piri')); if (hit) now = hit[1]; }
+  if (!now) { const out = of((a) => MEETS.test(a.name)).find(([id]) => on(id, 'piro')); heardOut = out ? heardOut + 1 : 0; if (heardOut >= 3) now = out[1]; } else heardOut = 0;
+  if (now) { quiet = 0; if (!talk || talk.path !== now.path) { talk = now; say({ t: 'mic', app: now.name, exe: now.path, since: Date.now() }); } } else if (talk && ++quiet >= 2) { talk = null; quiet = 0; say({ t: 'mic', app: null }); }
+}
 // Numbers of this kind arrive as text on newer Macs, so they are made numbers first.
 const running = () => { const d = {}, a = $.NSWorkspace.sharedWorkspace.runningApplications; for (let i = 0; i < a.count; i++) { const p = a.objectAtIndex(i); if (Number(p.activationPolicy) === 0 && p.bundleURL && !p.bundleURL.isNil()) d[js(p.bundleURL.path)] = js(p.localizedName); } return d; };
 function covered() {
   const f = $.NSScreen.screens.objectAtIndex(0).frame.size, me = $.NSProcessInfo.processInfo.processIdentifier, l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0))) || [];
-  const w = l.find((w) => w.kCGWindowLayer === 0 && w.kCGWindowOwnerPID !== me && w.kCGWindowBounds.Y === 0 && w.kCGWindowBounds.X === 0 && w.kCGWindowBounds.Width >= f.width && w.kCGWindowBounds.Height >= f.height); if (!w) return { level: 0, by: '', game: false }; let game = false; try { const u = $.NSRunningApplication.runningApplicationWithProcessIdentifier(w.kCGWindowOwnerPID).bundleURL; game = /games/.test(js($.NSBundle.bundleWithURL(u).objectForInfoDictionaryKey('LSApplicationCategoryType')) || ''); } catch (e) {}
-  return { level: 2, by: w.kCGWindowOwnerName || '', game };
+  const w = l.find((w) => w.kCGWindowLayer === 0 && w.kCGWindowOwnerPID !== me && w.kCGWindowBounds.Y === 0 && w.kCGWindowBounds.X === 0 && w.kCGWindowBounds.Width >= f.width && w.kCGWindowBounds.Height >= f.height); if (!w) return { level: 0, by: '', game: false, page: false }; let game = false; try { const u = $.NSRunningApplication.runningApplicationWithProcessIdentifier(w.kCGWindowOwnerPID).bundleURL; game = /games/.test(js($.NSBundle.bundleWithURL(u).objectForInfoDictionaryKey('LSApplicationCategoryType')) || ''); } catch (e) {}
+  // A browser that fills the screen keeps its tabs in a strip of its own along the top. A film that fills the screen has none.
+  const page = l.some((b) => b !== w && b.kCGWindowOwnerPID === w.kCGWindowOwnerPID && b.kCGWindowBounds.Y === 0 && b.kCGWindowBounds.Width >= f.width && b.kCGWindowBounds.Height >= 50 && b.kCGWindowBounds.Height < f.height / 4);
+  return { level: 2, by: w.kCGWindowOwnerName || '', game, page };
 }
 function run() {
   try { const s = $.NSScreen.screens.objectAtIndex(0), top = s.safeAreaInsets.top; say({ t: 'notch', h: top, w: top ? s.frame.size.width - s.auxiliaryTopLeftArea.size.width - s.auxiliaryTopRightArea.size.width : 0 }); } catch (e) {}
@@ -61,7 +88,8 @@ function run() {
     if (tap && n - tap.n >= 3) { const t = tap; tap = null; try { const f = $.NSWorkspace.sharedWorkspace.frontmostApplication; if (f && !f.isNil() && Number(f.activationPolicy) === 0) say({ t: 'tap', x: t.x, y: t.y }); } catch (e) {} }
     if (n % 7 === 0) try { const c = pb.changeCount; if (c !== clip) { clip = c; const ty = ObjC.deepUnwrap(pb.types) || []; say({ t: 'clip', secret: ty.some((x) => SECRET.includes(x)) }); } } catch (e) {}
     if (n % 8 === 0 && (Req || told)) try { song(); } catch (e) { if (told) try { second(); } catch (x) {} }
-    if (n % 20 === 8) try { const c = covered(), k = c.level + c.by; if (k !== cover) { cover = k; say({ t: 'cover', ...c }); } } catch (e) {}
+    if (n % 20 === 8) try { const c = covered(), k = c.level + c.by + c.page; if (k !== cover) { cover = k; say({ t: 'cover', ...c }); } } catch (e) {}
+    if (sound && n % 50 === 11) try { calls(); } catch (e) {}
     if (n % 8 === 3) try { const f = $.NSWorkspace.sharedWorkspace.frontmostApplication, m = f && !f.isNil() && Number(f.activationPolicy) === 0 ? js(f.localizedName) : ''; if (m && m !== 'Mote' && m !== 'Electron' && m !== front) { front = m; say({ t: 'front', app: m === 'Finder' ? '' : m }); } } catch (e) {}
     if (n % 25 === 0) try { const now = running(); for (const p in apps) if (!now[p] && told && told.via === apps[p]) { told = null; if (lastKey[0] === '2') { lastKey = 'none'; say({ t: 'media', on: false }); } } for (const p in apps) if (!now[p]) say({ t: 'closed', exe: p, id: '', name: apps[p], title: apps[p] }); apps = now; } catch (e) {}
     if (n % 500 === 0 && ear) ear.hash;   // still in use, for whoever tidies up

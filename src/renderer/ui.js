@@ -383,7 +383,7 @@ let dwellT, dwellAt = null, dwellOn = false, spent = false, leaveT, stepT = null
 /** The first step, before anything opens: the song and a pause button. Pressing it does not open the rest. */
 function stepIn() {
   const s = isle.live.song; if (!s) return; const a = el('div', 'st-a'), b = el('div', 'st-b'), t = el('b', 'cut', s.title), y = el('span', 'cut', s.artist || s.app || ''), w = isle.wave(5), p = el('button', 'round'); w.style.setProperty('--tint', s.tint); t.dir = y.dir = 'auto'; p.setAttribute('aria-label', s.playing ? 'Pause' : 'Play'); p.append(isle.svg(s.playing ? 'pause' : 'play')); p.onclick = (e) => { e.stopPropagation(); clearTimeout(dwellT); dwellAt = null; press('toggle'); };
-  a.append(s.art ? Object.assign(el('img'), { src: s.art, alt: '' }) : isle.svg('music'), w); b.append(t, y, p); isle.step(a, b);
+  a.append(isle.cover(s) ? Object.assign(el('img'), { src: isle.cover(s), alt: '' }) : isle.svg('music'), w); b.append(t, y, p); isle.step(a, b);
 }
 function steps(p, over, mode) {
   const on = over && ['compact', 'step'].includes(mode) && !shut() && !isle.live.held; isle.swell(on && mode === 'compact');
@@ -448,7 +448,7 @@ onTap((what) => {
 });
 api.on('media', (s) => { const mineS = isle.live.song; truth = s; if (guess) { if (s && mineS && s.song === mineS.song && s.playing !== mineS.playing && Date.now() - guess < 1400) return; guess = 0; clearTimeout(guessT); } song(s); });
 let quietT, toldOf = {}; function tellSong(ms) {
-  const n = isle.live.song; if (!n?.playing || open) return; toldOf = { song: n.song, art: !!n.art, at: toldOf.song === n.song && isle.songUp() ? toldOf.at : Date.now() }; const w = isle.wave(5); w.style.setProperty('--tint', n.tint); isle.peek([n.art ? pic(n.art) : sym('music'), words(n.title, n.artist || n.app), w], { ms, mood: 'song', click: () => show(true, { on: 'playing' }) });
+  const n = isle.live.song; if (!n?.playing || open) return; toldOf = { song: n.song, art: !!n.art, at: toldOf.song === n.song && isle.songUp() ? toldOf.at : Date.now() }; const w = isle.wave(5); w.style.setProperty('--tint', n.tint); isle.peek([isle.cover(n) ? pic(isle.cover(n)) : sym('music'), words(n.title, n.artist || n.app), w], { ms, mood: 'song', click: () => show(true, { on: 'playing' }) });
 }
 function song(s) {
   queueMicrotask(() => { mood(); verseRun(); });

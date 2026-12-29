@@ -1,17 +1,21 @@
 // Live activities: things that are going on by themselves, for the small island. Everything here is read on this computer and nothing is ever sent anywhere.
 import fs from 'node:fs'; import path from 'node:path';
-/** Apps that only hold the microphone while somebody is talking to somebody. For the others it just says the microphone is on. */
-const CALLS = /discord|zoom|teams|whatsapp|skype|slack|telegram|webex|signal|viber|messenger|phone link|line\b/i, PART = /\.(crdownload|part|partial|opdownload|download)$/i;
+/** Apps that only hold the microphone while somebody is talking to somebody. Meetings in a browser are calls too. For the others it just says the microphone is on. */
+const CALLS = /discord|zoom|teams|whatsapp|skype|slack|telegram|webex|signal|viber|messenger|phone link|facetime|google meet|line\b|edge|chrome|firefox|safari|opera|brave|vivaldi|^arc$/i, PART = /\.(crdownload|part|partial|opdownload|download)$/i;
 let word = '', wordAt = 0, was = null, tell = () => {}, on = () => true, claude = () => [], limit = () => null, done = () => {}, back = () => {}, mic = null, dir = null, load = null, last = '', timer = null, poll = null, before = null;
 export function list() {
   if (!on()) return []; const o = [], now = Date.now(), c = claude().filter((s) => s.state === 'working' && now - s.at < 12 * 6e4).sort((a, b) => b.at - a.at)[0], l = limit(); if (was && was.until <= now) { was = null; back(); } if (l) was = l;
-  if (mic) o.push({ id: 'call', app: mic.app, call: CALLS.test(mic.app), since: mic.since });
+  if (mic) o.push({ id: 'call', app: mic.app, call: CALLS.test(mic.app), since: mic.since, ...(mic.icon ? { icon: mic.icon } : {}) });
   if (l && l.until > now) o.push({ id: 'limit', app: 'Claude', from: l.from, until: l.until }); else if (c) { if (!word || now - wordAt > 2500) { const d = c.doing ?? 'Working'; if (d !== word) { word = d; wordAt = now; } } o.push({ id: 'claude', app: 'Claude', doing: word }); } else word = '';   // the word stays a moment, so it can be read
   if (load) o.push({ id: 'download', app: '', size: load.size }); return o;
 }
 /** Tells the island, but only when something is different. */
 export function push() { const l = list(), k = JSON.stringify(l); if (k !== last) { last = k; tell(l); } }
-export function heardMic(m) { mic = m.app ? { app: String(m.app).slice(0, 60), since: m.since > 0 && m.since <= Date.now() + 5000 ? m.since : Date.now() } : null; push(); }
+/** The name is there at once. The app's own icon, and the name people know it by, follow a moment later. */
+export function heardMic(m, face) {
+  const me = mic = m.app ? { app: String(m.app).slice(0, 60), since: m.since > 0 && m.since <= Date.now() + 5000 ? m.since : Date.now() } : null; push();
+  if (me && face) face(m).then((f) => { if (mic !== me || !f) return; if (f.name) me.app = String(f.name).slice(0, 60); me.icon = f.icon; push(); }).catch((e) => console.info('no icon for a call:', String(e.message).slice(0, 80)));
+}
 
 /** A download in a browser is a file that grows under a temporary name, and then gets its real one. */
 export function scan() {

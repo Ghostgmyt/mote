@@ -160,7 +160,7 @@ function Get-Mic {
   $key = if ($best) { "$($best.name)|$($best.a)" } else { '' }; if ($key -eq $script:micSaid) { return }; $script:micSaid = $key
   if (-not $best) { Say @{ t = 'mic'; app = $null }; return }
   $nm = ''; if ($best.exe) { try { $nm = [Diagnostics.FileVersionInfo]::GetVersionInfo($best.exe).FileDescription } catch {}; if (-not $nm) { $nm = [IO.Path]::GetFileNameWithoutExtension($best.exe) } } else { $nm = (($best.name -split '_')[0] -split '\.')[-1] -creplace '(?<=[a-z])(?=[A-Z])', ' ' }
-  Say @{ t = 'mic'; app = $nm; since = [DateTimeOffset]::FromFileTime($best.a).ToUnixTimeMilliseconds() }
+  Say @{ t = 'mic'; app = $nm; exe = $best.exe; fam = $(if ($best.exe) { '' } else { $best.name }); since = [DateTimeOffset]::FromFileTime($best.a).ToUnixTimeMilliseconds() }
 }
 
 [V]::WatchDrag(); $front = $null
