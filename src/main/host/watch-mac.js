@@ -55,14 +55,15 @@ let owner = (pid) => {
   for (; id.split('.').length > 2; id = id.slice(0, id.lastIndexOf('.'))) { const l = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id); for (let i = 0; i < l.count; i++) { const a = l.objectAtIndex(i), name = js(a.localizedName) || ''; if (Number(a.activationPolicy) === 0 && a.bundleURL && !a.bundleURL.isNil()) return /^(Mote|Mote Test|Electron)$/.test(name) ? null : { name, path: js(a.bundleURL.path) }; } } return null;
 };
 // Meeting apps give out sound for longer than a moment only in a meeting. So one that was joined with the microphone off counts too.
-const MEETS = /teams|zoom|webex|facetime/i, kin = new Map(); let talk = null, quiet = 0, heardOut = 0, looks = 0;
+const MEETS = /teams|zoom|webex|facetime/i, kin = new Map(); let talk = null, quiet = 0, heardOut = 0, looks = 0, muted = 0, past = null;
 function calls() {
   const l = ask(1, 'prs#'), here = new Set(l); looks++; for (const id of [...kin.keys()]) if (!here.has(id)) kin.delete(id); for (const id of l) if (!kin.has(id) || (!kin.get(id) && looks % 20 === 0)) kin.set(id, owner(ask(id, 'ppid')[0]));
   const on = (id, what) => ask(id, what)[0] === 1, of = (f) => [...kin].filter(([, a]) => a && f(a)); let now = null;
-  if (talk && of((a) => a.path === talk.path).some(([id]) => on(id, 'piri') || on(id, 'piro'))) now = talk;
+  // In a meeting app, sound out alone keeps the call going. A browser or a chat also plays videos, so there it only bridges half a minute without the microphone.
+  if (talk) { const mine = of((a) => a.path === talk.path); if (mine.some(([id]) => on(id, 'piri'))) { now = talk; muted = 0; } else if (mine.some(([id]) => on(id, 'piro')) && (MEETS.test(talk.name) || ++muted <= 10)) now = talk; }
   if (!now) { const m = ask(1, 'dIn ')[0], open = m ? on(m, 'gone') : false, hit = of((a) => open || MEETS.test(a.name)).find(([id]) => on(id, 'piri')); if (hit) now = hit[1]; }
   if (!now) { const out = of((a) => MEETS.test(a.name)).find(([id]) => on(id, 'piro')); heardOut = out ? heardOut + 1 : 0; if (heardOut >= 3) now = out[1]; } else heardOut = 0;
-  if (now) { quiet = 0; if (!talk || talk.path !== now.path) { talk = now; say({ t: 'mic', app: now.name, exe: now.path, since: Date.now() }); } } else if (talk && ++quiet >= 2) { talk = null; quiet = 0; say({ t: 'mic', app: null }); }
+  if (now) { quiet = 0; if (!talk || talk.path !== now.path) { const again = past && past.path === now.path && looks - past.at <= 20; talk = { name: now.name, path: now.path, since: again ? past.since : Date.now() }; muted = 0; say({ t: 'mic', app: now.name, exe: now.path, since: talk.since }); } } else if (talk && ++quiet >= 2) { past = { path: talk.path, since: talk.since, at: looks }; talk = null; quiet = 0; say({ t: 'mic', app: null }); }
 }
 // Numbers of this kind arrive as text on newer Macs, so they are made numbers first.
 const running = () => { const d = {}, a = $.NSWorkspace.sharedWorkspace.runningApplications; for (let i = 0; i < a.count; i++) { const p = a.objectAtIndex(i); if (Number(p.activationPolicy) === 0 && p.bundleURL && !p.bundleURL.isNil()) d[js(p.bundleURL.path)] = js(p.localizedName); } return d; };
