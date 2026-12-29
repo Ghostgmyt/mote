@@ -410,7 +410,7 @@ function hover(p) {
   if (!can || spent) { clearTimeout(dwellT); dwellAt = null; return; }
   // No hand is ever quite still, so small movements along the edge still count as resting.
   // On the small island itself any movement counts as staying.
-  if (dwellAt && ((over && dwellOn) || Math.hypot(p.x - dwellAt.x, p.y - dwellAt.y) < (at ? 40 : 7))) return; dwellAt = p; dwellOn = over; clearTimeout(dwellT); dwellT = setTimeout(() => { dwellAt = null; if (!open && !feeding && !spent && !shut() && !isle.live.held) show(true, { focus: false }); }, !top_() ? 320 : isle.air() && over ? (isle.acts()[0]?.id === 'song' ? 480 : 420) : isle.live.mac ? (at ? 380 : 240) : isle.live.cover ? (isle.live.grip ? 110 : 300) : 170);
+  if (dwellAt && ((over && dwellOn) || Math.hypot(p.x - dwellAt.x, p.y - dwellAt.y) < (at ? 40 : 7))) return; dwellAt = p; dwellOn = over; clearTimeout(dwellT); dwellT = setTimeout(() => { dwellAt = null; if (!open && !feeding && !spent && !shut() && !isle.live.held) show(true, { focus: false }); }, !top_() ? 320 : isle.air() && over ? (isle.acts()[0]?.id === 'song' ? 750 : 420) : isle.live.mac ? (at ? 380 : 240) : isle.live.cover ? (isle.live.grip ? 110 : 300) : 170);
 }
 api.on('press', () => { if (!open && isle.live.cover && !gripped()) { spent = true; clearTimeout(dwellT); dwellAt = null; } });
 api.on('pointer', hover);
@@ -443,10 +443,16 @@ onTap((what) => {
   api.call('media', { do: what }).then((ok) => { if (ok === false && guess && truth) { guess = 0; clearTimeout(guessT); song({ ...truth, fresh: false }); } });
 });
 api.on('media', (s) => { const mineS = isle.live.song; truth = s; if (guess) { if (s && mineS && s.song === mineS.song && s.playing !== mineS.playing && Date.now() - guess < 1400) return; guess = 0; clearTimeout(guessT); } song(s); });
+let quietT, toldOf = {}; function tellSong(ms) {
+  const n = isle.live.song; if (!n?.playing || open) return; toldOf = { song: n.song, art: !!n.art, at: toldOf.song === n.song && isle.songUp() ? toldOf.at : Date.now() }; const w = isle.wave(5); w.style.setProperty('--tint', n.tint); isle.peek([n.art ? pic(n.art) : sym('music'), words(n.title, n.artist || n.app), w], { ms, mood: 'song', click: () => show(true, { on: 'playing' }) });
+}
 function song(s) {
   queueMicrotask(() => { mood(); verseRun(); });
   const was = isle.live.song; isle.live.song = s; panel.style.setProperty('--tint', s?.tint ?? '#e8e8ed'); shine(s); for (const u of [s?.art]) if (u && u !== ready.at(-1)) { const im = new Image(); im.src = u; im.decode().catch(() => {}); ready.push(im); if (ready.length > 2) ready.shift(); } isle.refresh(); if (open && tab === 'playing' && (!s || !was || s.song !== was.song || s.playing !== was.playing || s.art !== was.art || Math.abs(posNow(s) - posNow(was)) > 3)) { if (!s || !follow(s)) redraw(); }
-  if (s?.playing && s.fresh && !open) { clearTimeout(songT); songT = setTimeout(() => { const n = isle.live.song; if (!n?.playing || open) return; const w = isle.wave(5); w.style.setProperty('--tint', n.tint); isle.peek([n.art ? pic(n.art) : sym('music'), words(n.title, n.artist || n.app), w], { ms: 2400, mood: 'song', click: () => show(true, { on: 'playing' }) }); }, 900); }
+  // While its message is up it follows at once: the next song, its cover, or a pause. Between two songs there is often a blink of silence, which is no pause.
+  clearTimeout(quietT); if (!s?.playing) quietT = setTimeout(() => { if (!isle.live.song?.playing) isle.songOver(); }, 500);
+  else if (isle.songUp()) { if (s.song !== toldOf.song || (s.art && !toldOf.art)) tellSong(s.song === toldOf.song ? Math.max(700, 2400 - (Date.now() - toldOf.at)) : 2400); clearTimeout(songT); }
+  else if (s.fresh && !open) { clearTimeout(songT); songT = setTimeout(() => tellSong(2400), 900); }
   if (open && tab === 'home') paintHome(); if (isle.now() === 'step' && s) stepIn();
 } const shine = (s) => { const [a, b] = s?.glow ?? ['#0000', '#0000'], st = document.documentElement.style; st.setProperty('--c1', a); st.setProperty('--c2', b); };
 // A whisper of grain, so dark colours fade smoothly instead of in visible steps on laptop screens.

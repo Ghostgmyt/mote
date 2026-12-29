@@ -158,9 +158,14 @@ export function beat() {
 const queue = [];
 export function peek(node, { ms = 3200, width = 372, height = 60, click, urgent, ring, mood = '' } = {}) {
   if (live.cover === 2 && !ring) { if (urgent) { missed.push([node, { ms, width, height, click, mood }]); missed.splice(0, missed.length - 3); } return; }   // over a game nothing shows but a timer that rings
-  if (!isSmall() || (unwanted() && !ring)) return; if (mode === 'peek' && !urgent) { if (queue.length < 4) queue.push([node, { ms, width, height, click, mood }]); return; }
+  if (!isSmall() || (unwanted() && !ring)) return; if (mood === 'song') { dropSongs(); if (songUp()) urgent = true; }   // a song never waits in line: the newest one takes the place of the one before
+  if (mode === 'peek' && !urgent) { if (queue.length < 4) queue.push([node, { ms, width, height, click, mood }]); return; }
   $('peek').replaceChildren(...node); body.dataset.peek = mood; $('peek').onclick = click ?? null; peekW = width; peekH = height; go('peek'); clearTimeout(peekT); const end = () => { if (overIt) { peekT = setTimeout(end, 700); return; } clearTimeout(peekT); mode = 'compact'; const q = queue.shift(); q ? peek(...q) : go(restMode()); }; peekT = setTimeout(end, ms);
 }
+const dropSongs = () => { for (let i = queue.length - 1; i >= 0; i--) if (queue[i][1].mood === 'song') queue.splice(i, 1); };
+export const songUp = () => mode === 'peek' && body.dataset.peek === 'song';
+/** The music stopped, so nothing is said about it any more. Other messages keep their turn. */
+export function songOver() { dropSongs(); if (!songUp()) return; clearTimeout(peekT); mode = 'compact'; const q = queue.shift(); q ? peek(...q) : go(restMode()); }
 /** What came during a game and still matters, shown once it is over. */
 const missed = []; export const catchUp = () => { const l = missed.splice(0); if (!l.length) return; queue.push(...l.slice(1)); peek(...l[0]); };
 let overIt = false; export const setOver = (v) => { overIt = v; };
@@ -190,7 +195,7 @@ export const dock = () => (air() && mode === 'open' ? { x: TOP_W / 2 - dockW / 2
 export const spot = () => { if (!air()) return box(); const [W, H] = size(); return { x: TOP_W / 2 - W / 2, y: below(), w: W, h: H }; };
 export const box = () => { if (air()) { const [W, H] = size(); return { x: TOP_W / 2 - W / 2, y: 0, w: W, h: Math.max(0, H + below()) }; } if (side()) { const [W, H, , F] = size(), g = floats() && W > 10 ? GAP : 0, c = middle(H), ww = W && Math.max(W, 12) + g; return { x: live.at === 'right' ? SIDE_W - ww : 0, y: c - H / 2 - F, w: ww, h: H + 2 * F }; } const [W, H, , F] = size(); return { x: TOP_W / 2 - W / 2 - F, y: 0, w: W + 2 * F, h: H }; };
 /** The floating one: a round shape on its own, with its tabs underneath. */
-const dockEl = $('dock'), shade = $('shade'); let docked = -1, shaded = '';
+const dockEl = $('dock'), shade = $('shade'); let docked = -1, shaded = '', lit = false;
 // The soft shadow is painted once, as a picture, and only stretched afterwards. Painting a real one anew in every frame costs more than everything else together.
 { const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 365; c.height = 125; x.shadowColor = '#000'; x.shadowOffsetX = 1000; x.shadowBlur = 17; x.globalAlpha = 0.5; x.beginPath(); x.roundRect(25 - 1000, 24, 315, 77, 24); x.fill(); /* it has to fade out completely inside the picture, or its edge shows on a bright page */ shade.style.backgroundImage = `url(${c.toDataURL()})`; }
 function drawAir() {
@@ -201,7 +206,7 @@ function drawAir() {
   panel.style.width = `${W.toFixed(2)}px`; panel.style.height = `${H.toFixed(2)}px`; panel.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px)`; panel.style.borderRadius = `${R.toFixed(2)}px`;
   const sh = Math.max(0, Math.min(1, (H - pill() - 6) / 70)); if (sh < 0.02) { if (shaded) { shaded = ''; shade.style.visibility = 'hidden'; } } else { const k = `translate(${(x - 40).toFixed(1)}px,${(y - 29).toFixed(1)}px) scale(${((W + 80) / 730).toFixed(4)},${((H + 80) / 250).toFixed(4)})`; if (k !== shaded) { if (!shaded) shade.style.visibility = 'visible'; shaded = k; shade.style.transform = k; shade.style.opacity = sh.toFixed(2); } }
   if (live.glass) {
-    const s0 = pill(), ink = Math.max(0, Math.min(1, (H - 72) / 50)), k = glass.draw(x, y, W, H, R, part(H, s0 * s), 0, 0, ink * ink * (3 - 2 * ink), D > 0.02 ? [TOP_W / 2 - dockW * (0.82 + 0.18 * D) / 2, dy - (1 - D) * 16 + DOCK * 0.09 * (1 - D), dockW * (0.82 + 0.18 * D), DOCK * (0.82 + 0.18 * D), Math.min(1, D)] : null), go1 = Math.max(0, Math.min(1, (H - s0 * s) / 12)), fz = frost(glass.ready() ? k : go1);
+    const s0 = pill(), ink = Math.max(0, Math.min(1, (H - 72) / 50)), k = glass.draw(x, y, W, H, R, part(H, s0 * s), 0, 0, ink * ink * (3 - 2 * ink), D > 0.02 ? [TOP_W / 2 - dockW * (0.82 + 0.18 * D) / 2, dy - (1 - D) * 16 + DOCK * 0.09 * (1 - D), dockW * (0.82 + 0.18 * D), DOCK * (0.82 + 0.18 * D), Math.min(1, D)] : null), go1 = Math.max(0, Math.min(1, (H - s0 * s) / 12)), fz = frost(glass.ready() ? k : go1); if ((k > 0.6) !== lit) { lit = !lit; body.classList.toggle('lit', lit); }
     panel.style.background = `rgb(0 0 0/${(fz || (frosted && glass.ready()) ? (glass.ready() ? 0 : go1) : glass.ready() ? 1 - k : 1).toFixed(3)})`;
   } else { if (glass.visible()) glass.wipe(); if (fo > 0) frost(1); panel.style.background = ''; }
   if (lr.classList.contains('go')) { lr.style.width = panel.style.width; lr.style.height = panel.style.height; lr.style.transform = panel.style.transform; lr.style.borderRadius = panel.style.borderRadius; }

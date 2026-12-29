@@ -296,3 +296,6 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 12 | It opens late while a song plays, because every small movement started the waiting again. This was real | Half a second, and moving on the small island counts as staying | Test "stuck" |
 | 13 | A cover is missing for good because the other side was busy once | It is tried up to four times, and only a real "not found" is remembered | Test "stuck" |
 | 14 | The small bars and the glass cost battery and memory all day | Plain steps in the small island, a smaller picture behind the glass, and it is let go after three minutes | To be measured on a MacBook |
+| 15 | While somebody skips through songs, the message falls behind and shows old ones long after. This was real | A song never waits in line. The newest takes the place of the last, and a pause ends it | Test "stuck" |
+| 16 | A message from Claude names the folder, which says little | The name of the session, read from the end of Claude's own notes on this computer, and the folder only without one | Test "stuck" |
+| 17 | The tabs underneath cannot be told from the page behind them | They are much darker, with a fine edge, and nearly solid until the glass is there | To be seen on a MacBook, over a white page |

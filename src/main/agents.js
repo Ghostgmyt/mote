@@ -35,19 +35,27 @@ export const exact = (name, i = {}) => (i.command ?? (i.file_path ? `${i.file_pa
 const show = () => [...sessions.values()].filter((s) => Date.now() - s.at < 6 * 36e5).sort((a, b) => b.at - a.at).slice(0, 6).map(({ id, name, state, step: st, last, at, tool, what, doing }) => ({ id, name, state, step: st, last, at, tool, what, doing }));
 export const list = show;
 const push = (event) => tell({ list: show(), event });
+/** The name a session has in Claude, from the end of its own notes on this computer. It can change, so it is looked up again. Without one it is the folder. */
+export async function nameOf(file, max = 1 << 19) {
+  if (!/\.jsonl$/.test(String(file ?? ''))) return null; let h; try {
+    h = await fs.promises.open(file, 'r'); const { size } = await h.stat(), n = Math.min(size, max), b = Buffer.alloc(n); await h.read(b, 0, n, size - n);
+    const l = b.toString('utf8').split('\n'); for (let i = l.length - 1; i >= 0; i--) if (/"type":"custom-title"/.test(l[i].slice(0, 200))) try { const t = JSON.parse(l[i]).customTitle; if (t) return short(t, 60); } catch {}
+  } catch {} finally { await h?.close().catch(() => {}); } return null;
+}
+const naming = async (s, m) => { const n = await Promise.race([nameOf(m.transcript_path), new Promise((r) => setTimeout(r, 600, null))]); if (n) s.name = n; };
 function heard(m, res) {
   const id = String(m.session_id ?? '?').slice(0, 80), s = sessions.get(id) ?? { id, name: base(m.cwd) || 'Claude Code', state: 'working', step: 'Starting', at: Date.now() }; if (m.hook_event_name !== 'SessionEnd') sessions.set(id, s); s.at = Date.now(); const done = () => { res.writeHead(200); res.end(); };
   switch (m.hook_event_name) {
-    case 'UserPromptSubmit': Object.assign(s, { state: 'working', step: short(m.prompt) || 'Thinking', last: null, doing: 'Thinking' }); done(); return push();
+    case 'UserPromptSubmit': Object.assign(s, { state: 'working', step: short(m.prompt) || 'Thinking', last: null, doing: 'Thinking' }); done(); naming(s, m).then(() => push()); return push();
     case 'PreToolUse': if (s.state !== 'asking') Object.assign(s, { state: 'working', step: step(m.tool_name, m.tool_input), doing: doing(m.tool_name) }); done(); return push();
     case 'PostToolUse': if (s.state === 'asking' && !asking.has(id)) s.state = 'working'; done(); return push();
     case 'Notification': done(); return;
-    case 'Stop': answer(id, null); Object.assign(s, { state: 'done', doing: null, step: 'Finished', last: short(unmark(m.last_assistant_message), 600) }); done(); return push({ kind: 'done', id, name: s.name, text: short(unmark(m.last_assistant_message), 200) });
+    case 'Stop': answer(id, null); Object.assign(s, { state: 'done', doing: null, step: 'Finished', last: short(unmark(m.last_assistant_message), 600) }); done(); naming(s, m).then(() => push({ kind: 'done', id, name: s.name, text: short(unmark(m.last_assistant_message), 200) })); return;
     case 'SessionEnd': answer(id, null); sessions.delete(id); done(); return push();
     case 'PermissionRequest': {
       answer(id, null); const what = String(exact(m.tool_name, m.tool_input)).slice(0, 20000); Object.assign(s, { state: 'asking', tool: m.tool_name, what, step: step(m.tool_name, m.tool_input) });
       const t = setTimeout(() => answer(id, null), 110e3); asking.set(id, { res, t }); res.on('close', () => { if (asking.get(id)?.res === res) { clearTimeout(t); asking.delete(id); if (s.state === 'asking') s.state = 'working'; push({ kind: 'settled', id }); } });
-      return push({ kind: 'ask', id, name: s.name, tool: m.tool_name, what, step: s.step });
+      naming(s, m).then(() => { if (asking.get(id)?.res === res) push({ kind: 'ask', id, name: s.name, tool: m.tool_name, what, step: s.step }); }); return;
     }
     default: return done();
   }
