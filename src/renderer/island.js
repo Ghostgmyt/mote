@@ -117,7 +117,7 @@ export const cover = (s) => s.art || (/safari|edge|chrome|firefox|opera|brave|vi
 /** What one of them looks like: on the left, on the right, and alone in the little circle. */
 const LOOK = {
   rec: () => [el('i', 'rec'), el('span', 'n'), el('i', 'rec')], job: () => [svg('sparkles'), ring(0.05, '#fff'), ring(0.05, '#fff')], timer: () => [ring(1), el('span', 'n'), ring(1)],
-  event: () => [svg('calendar'), el('span', 'n'), svg('calendar')], call: (x) => { const c = () => { const i = el('i', 'on-air'); i.append(svg('mic')); return i; }, face = () => (x.icon ? art(x.icon) : c()), v = wave(); v.classList.add('talk'); return [face(), el('span', 'n go'), ...(x.call ? [v] : x.icon ? [c()] : []), face()]; },
+  event: () => [svg('calendar'), el('span', 'n'), svg('calendar')], call: (x) => { const c = () => { const i = el('i', 'on-air'); i.append(svg('mic')); return i; }, face = () => (x.icon ? art(x.icon) : c()), v = wave(); v.classList.add('talk'); return x.call ? [face(), el('span', 'n go'), v, face()] : [face(), el('span', 'n', 'Microphone on'), ...(x.icon ? [c()] : []), face()]; },
   camera: (x) => { const c = () => { const i = el('i', 'on-air'); i.append(svg('camera')); return i; }, n = el('span', 'n', 'Camera on'); return x.icon ? [art(x.icon), n, c(), art(x.icon)] : [c(), n, c()]; },
   song: () => { const v = wave(), c = () => (cover(live.song) ? art(cover(live.song)) : svg('music')); v.style.setProperty('--tint', live.song.tint); return [c(), v, c()]; },
   claude: () => [svg('bot'), el('span', 'n soft'), svg('bot')], limit: () => [svg('bot'), el('span', 'n'), ring(1, 'var(--bad)'), ring(1, 'var(--bad)')], download: () => [svg('file-down'), el('span', 'n'), svg('file-down')],
@@ -146,7 +146,7 @@ export function sing(text) {
 export function tick() {
   const [one, two] = acts(), now = Date.now(), put = (a, box) => { if (!a) return; const n = box.querySelector('.n'), g = box.querySelector('.ring'), say = (x) => { if (n && n.textContent !== x) n.textContent = x; };
     if (a.id === 'rec') say(clock(now - live.recording)); else if (a.id === 'job') { if (g) setRing(g, live.job.p ?? 0.05); } else if (a.id === 'timer') { const left = live.timer.end - now; say(clock(left)); if (g) setRing(g, left / live.timer.total); }
-    else if (a.id === 'call') say(clock(now - a.since)); else if (a.id === 'claude') say(`Claude is ${String(a.doing).toLowerCase()}`); else if (a.id === 'limit') { say(`Back ${when(a.until)}`); if (g) setRing(g, (a.until - now) / (a.until - a.from)); } else if (a.id === 'event') say(a.start > now ? span(a.start - now) : 'Now'); else if (a.id === 'download') say(weight(a.size)); };
+    else if (a.id === 'call') { if (a.call) say(clock(now - a.since)); } else if (a.id === 'claude') say(`Claude is ${String(a.doing).toLowerCase()}`); else if (a.id === 'limit') { say(`Back ${when(a.until)}`); if (g) setRing(g, (a.until - now) / (a.until - a.from)); } else if (a.id === 'event') say(a.start > now ? span(a.start - now) : 'Now'); else if (a.id === 'download') say(weight(a.size)); };
   put(one, $('compact')); if (two && bub.dataset.id === two.id) put(two, bub);
 }
 // The little bars. In the small island, which is there all day, they move in plain steps: gliding between them makes the whole window be drawn sixty times a second. Where somebody is looking, they glide.
