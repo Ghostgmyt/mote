@@ -290,5 +290,5 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 6 | With Always, Mote is missing in everyday apps that fill the screen of a Mac | It stays there now, except over a game, or over the app whose film or music plays. A pause of less than half a minute does not bring it back | Test "full" |
 | 7 | It is in the way in one app | More, "Don’t show in …", for the app in front, with Undo. The other mouse button on the small island goes there at once | Test "full" |
 | 8 | Mote stays open and nothing closes it. This was a real problem on a Mac: it only closed when it lost the keyboard, which it does not always have | A press beside it closes it. A drag or a held button whose end was missed is forgotten | Test "stuck" |
-| 9 | Songs have no cover, because a newer Mac hands none over | The number Spotify announces leads to it, or else Apple's public list, only for the very same song and artist | Test "stuck", with a real song |
+| 9 | Songs have no cover, because a newer Mac hands none over | The number Spotify announces leads to it, or else Apple's public list, only for the same song and artist. Arabic names and other spellings are compared by their consonants, and then the length has to fit too | Test "stuck", with real songs |
 | 10 | A song without lyrics looks broken | It says that none were found | Test "stuck" |
