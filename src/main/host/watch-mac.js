@@ -39,7 +39,8 @@ function song() {
   if (has && name !== lastSong && art.length < 4e6) { o.art = js(art.base64EncodedStringWithOptions(0)); lastSong = name; }
   say(o);
 }
-const running = () => { const d = {}, a = $.NSWorkspace.sharedWorkspace.runningApplications; for (let i = 0; i < a.count; i++) { const p = a.objectAtIndex(i); if (p.activationPolicy === 0 && p.bundleURL && !p.bundleURL.isNil()) d[js(p.bundleURL.path)] = js(p.localizedName); } return d; };
+// Numbers of this kind arrive as text on newer Macs, so they are made numbers first.
+const running = () => { const d = {}, a = $.NSWorkspace.sharedWorkspace.runningApplications; for (let i = 0; i < a.count; i++) { const p = a.objectAtIndex(i); if (Number(p.activationPolicy) === 0 && p.bundleURL && !p.bundleURL.isNil()) d[js(p.bundleURL.path)] = js(p.localizedName); } return d; };
 function covered() {
   const f = $.NSScreen.screens.objectAtIndex(0).frame.size, me = $.NSProcessInfo.processInfo.processIdentifier, l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0))) || [];
   const w = l.find((w) => w.kCGWindowLayer === 0 && w.kCGWindowOwnerPID !== me && w.kCGWindowBounds.Y === 0 && w.kCGWindowBounds.X === 0 && w.kCGWindowBounds.Width >= f.width && w.kCGWindowBounds.Height >= f.height); if (!w) return { level: 0, by: '', game: false }; let game = false; try { const u = $.NSRunningApplication.runningApplicationWithProcessIdentifier(w.kCGWindowOwnerPID).bundleURL; game = /games/.test(js($.NSBundle.bundleWithURL(u).objectForInfoDictionaryKey('LSApplicationCategoryType')) || ''); } catch (e) {}
@@ -52,16 +53,16 @@ function run() {
   for (;;) {
     $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.06)); n++;
     try {
-      const b = ($.NSEvent.pressedMouseButtons & 1) === 1;
+      const b = (Number($.NSEvent.pressedMouseButtons) & 1) === 1;
       if (b && !down) { down = true; dc = drag.changeCount; const p = $.NSEvent.mouseLocation; tap = { n, x: p.x, y: $.NSScreen.screens.objectAtIndex(0).frame.size.height - p.y }; } else if (!b && down) { down = false; if (said) { said = 0; say({ t: 'drag', on: 0 }); } }
       if (down && said < 2 && drag.changeCount !== dc) { const p = $.NSEvent.mouseLocation, f = $.NSScreen.screens.objectAtIndex(0).frame.size, y = f.height - p.y, to = y < 170 && Math.abs(p.x - f.width / 2) < f.width * 0.3 ? 2 : y < f.height * 0.6 ? 1 : 0; if (to > said) { said = to; say({ t: 'drag', on: to }); } }
     } catch (e) {}
     // A press anywhere, told a moment later, so a question from the Mac itself is in front by then and does not count as somebody clicking away.
-    if (tap && n - tap.n >= 3) { const t = tap; tap = null; try { const f = $.NSWorkspace.sharedWorkspace.frontmostApplication; if (f && !f.isNil() && f.activationPolicy === 0) say({ t: 'tap', x: t.x, y: t.y }); } catch (e) {} }
+    if (tap && n - tap.n >= 3) { const t = tap; tap = null; try { const f = $.NSWorkspace.sharedWorkspace.frontmostApplication; if (f && !f.isNil() && Number(f.activationPolicy) === 0) say({ t: 'tap', x: t.x, y: t.y }); } catch (e) {} }
     if (n % 7 === 0) try { const c = pb.changeCount; if (c !== clip) { clip = c; const ty = ObjC.deepUnwrap(pb.types) || []; say({ t: 'clip', secret: ty.some((x) => SECRET.includes(x)) }); } } catch (e) {}
-    if (n % 6 === 0 && (Req || told)) try { song(); } catch (e) { if (told) try { second(); } catch (x) {} }
-    if (n % 16 === 8) try { const c = covered(), k = c.level + c.by; if (k !== cover) { cover = k; say({ t: 'cover', ...c }); } } catch (e) {}
-    if (n % 8 === 3) try { const f = $.NSWorkspace.sharedWorkspace.frontmostApplication, m = f && !f.isNil() && f.activationPolicy === 0 ? js(f.localizedName) : ''; if (m && m !== 'Mote' && m !== 'Electron' && m !== front) { front = m; say({ t: 'front', app: m === 'Finder' ? '' : m }); } } catch (e) {}
+    if (n % 8 === 0 && (Req || told)) try { song(); } catch (e) { if (told) try { second(); } catch (x) {} }
+    if (n % 20 === 8) try { const c = covered(), k = c.level + c.by; if (k !== cover) { cover = k; say({ t: 'cover', ...c }); } } catch (e) {}
+    if (n % 8 === 3) try { const f = $.NSWorkspace.sharedWorkspace.frontmostApplication, m = f && !f.isNil() && Number(f.activationPolicy) === 0 ? js(f.localizedName) : ''; if (m && m !== 'Mote' && m !== 'Electron' && m !== front) { front = m; say({ t: 'front', app: m === 'Finder' ? '' : m }); } } catch (e) {}
     if (n % 25 === 0) try { const now = running(); for (const p in apps) if (!now[p] && told && told.via === apps[p]) { told = null; if (lastKey[0] === '2') { lastKey = 'none'; say({ t: 'media', on: false }); } } for (const p in apps) if (!now[p]) say({ t: 'closed', exe: p, id: '', name: apps[p], title: apps[p] }); apps = now; } catch (e) {}
     if (n % 500 === 0 && ear) ear.hash;   // still in use, for whoever tidies up
     if (n % 40 === 0 && $.getppid && $.getppid() === 1) return;   // Mote has gone, so stop too

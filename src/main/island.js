@@ -32,6 +32,11 @@ const sleeves = new Map(); async function sleeve(track) {
   if (!/^spotify:track:[A-Za-z0-9]{22}$/.test(track)) return null; if (sleeves.has(track)) return sleeves.get(track); if (sleeves.size > 20) sleeves.delete(sleeves.keys().next().value);
   try { const o = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(track)}`, { signal: AbortSignal.timeout(9000) }).then((r) => (r.ok ? r.json() : null)), u = new URL(o?.thumbnail_url ?? 'x:'); if (u.protocol !== 'https:' || !/(^|\.)(scdn\.co|spotifycdn\.com)$/.test(u.hostname)) return null; const b = Buffer.from(await fetch(u, { signal: AbortSignal.timeout(9000) }).then((r) => r.arrayBuffer())); sleeves.set(track, b); return b; } catch (e) { console.error('sleeve', e.message); return null; }
 }
+/** A song without a picture. Its number is tried at once, the public list a little later, and both again if the net or the other side was busy. */
+async function bare(id, i) {
+  const on = () => song?.song === id && !song.art; if (!on()) return; const b = (song.track && (await sleeve(song.track))) || (i && on() ? await coverOf(song) : null); if (!on()) return; if (b) { dress(song, b); if (song.art) return say('media', song); }
+  clearTimeout(bareT); if (i < 3) bareT = setTimeout(bare, [1800, 3500, 7000][i], id, i + 1);
+}
 let askedAt = 0, bareT, onTap = () => {};
 /** On a Mac, everyday apps fill the screen too. With Always, Mote stays there, except over a game, or over the app whose film or music is playing. A short pause does not bring it back at once. */
 let full = 0, fullBy = '', fullGame = false, from = '', stoppedAt = 0, coverT; const plain = (a) => String(a ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), sameApp = (a, b) => { a = plain(a); b = plain(b); return !!a && !!b && (a.startsWith(b) || b.startsWith(a)); };
@@ -44,8 +49,8 @@ function heard(m) {
     case 'media': {
       if (!m.on) { song = null; say('media', null); if (isMac) seeCover(); return; } if (song?.playing && !m.playing) stoppedAt = Date.now(); from = m.app; if (isMac) queueMicrotask(seeCover);
       const same = song && song.song === m.song, s = { ...m, app: niceApp(m.app), art: same ? song.art : null, glow: same ? song.glow : null, tint: same ? song.tint : '#e8e8ed', fresh: !same };
-      if (m.art) dress(s, Buffer.from(m.art, 'base64')); else if (m.track && !s.art) sleeve(m.track).then((b) => { if (b && song?.song === m.song && !song.art) { dress(song, b); say('media', song); } });
-      if (!same) { clearTimeout(bareT); if (!m.art) bareT = setTimeout(() => { if (song?.song === m.song && !song.art) coverOf(song).then((b) => { if (b && song?.song === m.song && !song.art) { dress(song, b); say('media', song); } }); }, 1800); }
+      if (m.art) dress(s, Buffer.from(m.art, 'base64')); else if (same && !s.track) { s.track = song.track; }
+      if (!same) clearTimeout(bareT); if (!s.art && (!same || (m.track && !song.track))) { clearTimeout(bareT); bareT = setTimeout(bare, 0, m.song, 0); }
       delete s.t; const id = m.app; s.icon = same ? song.icon : null; song = s; say('media', s); song.fresh = false; if (!s.icon) host.appIcon(id).then((i) => { if (i && song === s) { s.icon = i; say('media', s); } }); return;
     }
     case 'clip': if (waiting && !m.secret) seek(); if (!prefs.clips) return; if (m.secret) return; clips.take(describe).then((c) => c && say('clips')).catch((e) => console.error('clips', e.message)); return;

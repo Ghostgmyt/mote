@@ -40,16 +40,17 @@ export function still(img, o, s) { if (!gl && !setup()) return; off = o; disp = 
 let reader = null;
 async function read(r, st) { for (;;) { const { value, done } = await r.read().catch(() => ({ done: true })); if (done || stream !== st) { value?.close(); return; } frame?.close(); frame = value; fresh = true; ok = true; onReady(); } }
 export async function start(ask) {
-  want = true; clearTimeout(idleT); idleT = null; if (stream || starting || Date.now() < tired) return starting;   // after a refusal it waits before asking again, or every move of the mouse would ask
+  want = true; clearTimeout(idleT); clearTimeout(dropT); idleT = null; if (stream || starting || Date.now() < tired) return starting;   // after a refusal it waits before asking again, or every move of the mouse would ask
   starting = (async () => {
     try {
-      const s = await ask(); if (!s) { tired = Date.now() + 8000; return; } ({ off, disp } = s); const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: s.id, maxFrameRate: 30, maxWidth: 3840, maxHeight: 2400 } } });
+      const s = await ask(); if (!s) { tired = Date.now() + 8000; return; } ({ off, disp } = s); const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: s.id, maxFrameRate: 30, maxWidth: 1920, maxHeight: 1200 } } });
       if (!want) { st.getTracks().forEach((t) => t.stop()); return; } stream = st; const track = st.getVideoTracks()[0]; track.onended = stop; reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader(); read(reader, st);
     } catch (e) { tired = Date.now() + 8000; console.info('glass', e.name); } finally { starting = null; }
   })(); return starting;
 }
 /** Stops looking at the screen. The last picture stays on the graphics chip, so the next opening is glass from its first moment, and the new picture follows a blink later. */
-export function stop(forget = false) { want = false; clearTimeout(idleT); idleT = null; reader?.cancel().catch(() => {}); reader = null; stream?.getTracks().forEach((t) => t.stop()); stream = null; if (forget || !painted) { frame?.close(); frame = null; ok = false; painted = false; } shown = 0; last = ''; wipe(); }
+let dropT; export function stop(forget = false) { want = false; clearTimeout(dropT); if (!forget && painted) dropT = setTimeout(() => { stop(true); if (gl) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([20, 20, 24, 255])); gl.generateMipmap(gl.TEXTURE_2D); } }, 180000);   // unused for three minutes: the memory goes back
+  clearTimeout(idleT); idleT = null; reader?.cancel().catch(() => {}); reader = null; stream?.getTracks().forEach((t) => t.stop()); stream = null; if (forget || !painted) { frame?.close(); frame = null; ok = false; painted = false; } shown = 0; last = ''; wipe(); }
 let painted = false;
 let seen = false; const see = (v) => { if (v !== seen) { seen = v; cv.style.visibility = v ? 'visible' : 'hidden'; } }; cv.style.visibility = 'hidden';
 /** Takes the glass off the screen, all of it, at once. Whatever was painted last must never stay behind. */

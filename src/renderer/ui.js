@@ -375,7 +375,7 @@ const place = (p) => {
 };
 api.on('place', (p) => { if (live) place(p); });
 // Resting the pointer at the very top opens the island. Passing by, or clicking a tab there, does not.
-let dwellT, dwellAt = null, spent = false, leaveT, stepT = null, unstepT = null;
+let dwellT, dwellAt = null, dwellOn = false, spent = false, leaveT, stepT = null, unstepT = null;
 /** The first step, before anything opens: the song and a pause button. Pressing it does not open the rest. */
 function stepIn() {
   const s = isle.live.song; if (!s) return; const a = el('div', 'st-a'), b = el('div', 'st-b'), t = el('b', 'cut', s.title), y = el('span', 'cut', s.artist || s.app || ''), w = isle.wave(5), p = el('button', 'round'); w.style.setProperty('--tint', s.tint); t.dir = y.dir = 'auto'; p.setAttribute('aria-label', s.playing ? 'Pause' : 'Play'); p.append(isle.svg(s.playing ? 'pause' : 'play')); p.onclick = (e) => { e.stopPropagation(); clearTimeout(dwellT); dwellAt = null; press('toggle'); };
@@ -409,7 +409,8 @@ function hover(p) {
   const can = prefs.hover !== false && !shut() && !isle.live.held && !feeding && (over ? mode !== 'peek' : at); if (!over && !at) spent = false;
   if (!can || spent) { clearTimeout(dwellT); dwellAt = null; return; }
   // No hand is ever quite still, so small movements along the edge still count as resting.
-  if (dwellAt && Math.hypot(p.x - dwellAt.x, p.y - dwellAt.y) < (at ? 40 : 7)) return; dwellAt = p; clearTimeout(dwellT); dwellT = setTimeout(() => { dwellAt = null; if (!open && !feeding && !spent && !shut() && !isle.live.held) show(true, { focus: false }); }, !top_() ? 320 : isle.air() && over ? (isle.acts()[0]?.id === 'song' ? 950 : 420) : isle.live.mac ? (at ? 380 : 240) : isle.live.cover ? (isle.live.grip ? 110 : 300) : 170);
+  // On the small island itself any movement counts as staying.
+  if (dwellAt && ((over && dwellOn) || Math.hypot(p.x - dwellAt.x, p.y - dwellAt.y) < (at ? 40 : 7))) return; dwellAt = p; dwellOn = over; clearTimeout(dwellT); dwellT = setTimeout(() => { dwellAt = null; if (!open && !feeding && !spent && !shut() && !isle.live.held) show(true, { focus: false }); }, !top_() ? 320 : isle.air() && over ? (isle.acts()[0]?.id === 'song' ? 480 : 420) : isle.live.mac ? (at ? 380 : 240) : isle.live.cover ? (isle.live.grip ? 110 : 300) : 170);
 }
 api.on('press', () => { if (!open && isle.live.cover && !gripped()) { spent = true; clearTimeout(dwellT); dwellAt = null; } });
 api.on('pointer', hover);

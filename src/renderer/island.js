@@ -146,12 +146,12 @@ export function tick() {
     else if (a.id === 'call') say(clock(now - a.since)); else if (a.id === 'claude') say(`Claude is ${String(a.doing).toLowerCase()}`); else if (a.id === 'limit') { say(`Back ${when(a.until)}`); if (g) setRing(g, (a.until - now) / (a.until - a.from)); } else if (a.id === 'event') say(a.start > now ? span(a.start - now) : 'Now'); else if (a.id === 'download') say(weight(a.size)); };
   put(one, $('compact')); if (two && bub.dataset.id === two.id) put(two, bub);
 }
-// The little bars. Ten gentle steps a second look the same as a hundred and forty, and cost almost nothing.
+// The little bars. In the small island, which is there all day, they move in plain steps: gliding between them makes the whole window be drawn sixty times a second. Where somebody is looking, they glide.
 let beatT; const beatOn = () => live.song?.playing && !still.matches && document.querySelector('.layer.on .wave, #inner.on .wave');
 export function beat() {
   clearInterval(beatT); beatT = null; const all = document.querySelectorAll('.wave i'); if (!beatOn()) { all.forEach((i) => { i.style.transform = ''; }); return; }
   const step = () => { const t = performance.now() / 1000; for (const wv of document.querySelectorAll('.layer.on .wave, #inner.on .wave')) [...wv.children].forEach((i, k) => { i.style.transform = `scaleY(${(0.26 + 0.68 * Math.abs(Math.sin(t * (2.1 + k * 0.63) + k * 1.7) * Math.cos(t * 1.3 + k))).toFixed(2)})`; }); };
-  step(); beatT = setInterval(step, 150);
+  const easy = mode === 'compact'; body.classList.toggle('easy', easy); step(); beatT = setInterval(step, easy ? 110 : 150);
 }
 
 // ---------- A short look at something, then away ----------
