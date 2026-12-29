@@ -269,3 +269,12 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 12 | Somebody who had chosen Always finds it hidden | It changes to Auto-hide once, on Windows, and can be chosen again. With Make space it stays as it was | In the code |
 | 13 | Words slide one way and then back while the tabs change | Every word is followed frame by frame through 32 changes | Tested |
 | 14 | Windows swallows the press of the button and hands over only the release, while Mote is open without being the active window. Then nothing could be clicked. This was a real bug, about 60 clicks in a row | A release without its press counts as the click it was, unless the button was already down when the pointer came in | Seen on a real computer: 3 lost, 3 made good. Tested in the installed app on Windows |
+
+## The icon on a message (29 December, version 0.10.0)
+| | What could happen | What Mote does | Checked |
+|---|---|---|---|
+| 1 | Every message shows a bell, whoever sent it. This was real | It shows the icon of the app on the phone, or of the app on this computer. A bell only when nothing is known | Seen with a real WhatsApp message |
+| 2 | Asking for an icon gives away what somebody wrote | Only the id of the app goes out, once, and the icon is kept here | In the code |
+| 3 | A message is held up by a slow connection | After a second and a half it shows without | In the code |
+| 4 | A message contains something that looks like an app id | Only the part Windows adds is read, never the words, and an id has to look like one | Tested |
+| 5 | Windows changes how it keeps messages | Then it is the icon of Phone Link | Tested with a message that is not there |

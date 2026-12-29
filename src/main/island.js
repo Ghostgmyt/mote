@@ -3,7 +3,7 @@ import { app, clipboard, dialog, nativeImage, powerMonitor, safeStorage, shell, 
 import * as acts from './acts.js'; import * as music from './music.js';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import { isMac, isWin, homeDir, Friendly, run } from './util.js';
-import * as host from './host.js'; import * as clips from './clips.js'; import * as day from './day.js'; import * as share from './share.js'; import * as lyrics from './lyrics.js'; import * as agents from './agents.js'; import * as sky from './sky.js'; import crypto from 'node:crypto';
+import * as host from './host.js'; import * as clips from './clips.js'; import * as day from './day.js'; import * as share from './share.js'; import * as lyrics from './lyrics.js'; import * as agents from './agents.js'; import * as sky from './sky.js'; import { faceOf, faceOfApp } from './faces.js'; import crypto from 'node:crypto';
 import { startWatch, stopWatch, setAlerts } from './watch.js'; import { watchMoves, moves, moveBack, stopMoves } from './moves.js';
 let say, prefs, savePrefs, describe, busy = () => {}, onBar = () => {}, front = '', song = null, closed = [], cover = 0, grip = false, held = false, quietUntil = 0, dayT, told = new Set(), muted = false, access = null;
 export const DEFAULTS = { acts: true, home: 'top', hover: true, clips: true, alerts: 'off', alertApps: [], alertSeen: [], calendars: [], ownCalendar: false, shelf: [], hideShare: false, receive: false, code: null, lights: true, claude: false, claudeKey: null, stay: isMac ? 'always' : 'auto', look: 'black', lyrics: true, verse: false, weather: true, city: null, leave: true, room: false, size: 'fit', brain: 'pc', mails: [], away: [] };
@@ -51,15 +51,16 @@ function heard(m) {
     case 'notch': // Without a notch, whatever is always in the middle of the menu bar lies on top of somebody's menus. So there it shows only while something is going on, unless it is chosen again.
       if (isMac && !m.h && !prefs.noNotch) { prefs.noNotch = true; if (prefs.stay === 'always') { prefs.stay = 'auto'; say('settings'); } savePrefs(); } return say('notch', { w: m.w, h: m.h });
     case 'alerts': access = m.access; muted = !!m.muted; return say('settings');
-    case 'alert': return alertIn(m);
+    case 'alert': return void alertIn(m).catch((e) => console.error('alert', e.message));
   }
 }
 const isPhone = (a) => /YourPhone|PhoneExperienceHost|Phone ?Link/i.test(`${a.aumid} ${a.app}`);
-function alertIn(a) {
+async function alertIn(a) {
   if (/mote/i.test(a.app)) return; if (!prefs.alertSeen.includes(a.app)) { prefs.alertSeen = [...prefs.alertSeen, a.app].slice(-30); savePrefs(); }
   const want = prefs.alerts === 'all' || (prefs.alerts === 'phone' && isPhone(a)) || (prefs.alerts === 'apps' && prefs.alertApps.includes(a.app)); if (!want || prefs.hideShare && Date.now() < quietUntil) return;
   const [title, ...rest] = a.text.map((t) => String(t).trim()).filter(Boolean), text = rest.join('  ').slice(0, 300), eta = /(\d{1,3})\s*(?:min(?:ute)?s?\b|دقائق|دقيقة)/i.exec(`${title} ${text}`);
-  say('alert', { app: a.app, title: (title ?? a.app).slice(0, 120), text, eta: eta ? `${eta[1]} min` : null });
+  const icon = await faceOf(a, [prefs.region, prefs.city?.country, app.getLocaleCountryCode()]);
+  say('alert', { app: a.app, icon, title: (title ?? a.app).slice(0, 120), text, eta: eta ? `${eta[1]} min` : null });
 }
 
 const region = () => { try { return isWin ? app.getLocaleCountryCode() || null : null; } catch { return null; } };
@@ -80,7 +81,7 @@ async function addCal(link, name) {
 
 // ---------- Undo ----------
 const ago = () => Date.now() - 864e5;
-async function undoList() { const bin = await host.binned(8).catch((e) => { console.error('bin', e.message); return []; }); return { apps: closed.map(({ exe, name, title, at }) => ({ exe, name, title, at })), files: bin.filter((b) => !b.at || b.at > ago()), moves: moves() }; }
+async function undoList() { const bin = await host.binned(8).catch((e) => { console.error('bin', e.message); return []; }); return { apps: await Promise.all(closed.map(async ({ exe, id, name, title, at }) => ({ exe, name, title, at, icon: await Promise.race([faceOfApp({ id, exe }), new Promise((r) => setTimeout(r, 500, null))]) }))), files: bin.filter((b) => !b.at || b.at > ago()), moves: moves() }; }
 export async function undoLatest() { const l = await undoList(), c = [...l.apps.map((x) => ({ k: 'app', id: x.exe, at: x.at, n: x.name })), ...l.files.map((x) => ({ k: 'file', id: x.id, at: x.at ?? 0, n: x.name })), ...l.moves.map((x) => ({ k: 'move', id: x.id, at: x.at, n: x.name }))].sort((a, b) => b.at - a.at)[0]; return c ? undo(c) : { note: 'Nothing to bring back.' }; }
 async function undo({ k, id }) {
   if (k === 'app') { const c = closed.find((x) => x.exe === id); if (!c) return { note: 'That is already open.' }; if (!fs.existsSync(c.exe)) return { error: 'That app is not on this computer any more.' }; closed = closed.filter((x) => x !== c); host.reopen(c); return { ok: true, note: `${c.name} is back.` }; }
