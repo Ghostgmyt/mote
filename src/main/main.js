@@ -423,14 +423,14 @@ handle('behind', async () => { if (prefs.look !== 'glass' || isle.picture.no || 
 handle('timer-stop', (id) => { clearTimeout(timers.get(id)); timers.delete(id); prefs.timers = prefs.timers.filter((t) => t.id !== id); savePrefs(); say('timers', prefs.timers); return true; });
 
 // ---------- Updates ----------
-// Looks every six hours. A new version is fetched quietly and starts the next time Mote does, or by itself once nobody has touched the computer for five minutes and Mote has nothing going on.
+// Looks every half hour. A new version is fetched quietly and starts the next time Mote does, or by itself once nobody has touched the computer for five minutes and Mote has nothing going on.
 let up = null;
 const page = () => { try { return process.env.MOTE_UPDATES || JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).updates || null; } catch { return null; } };
 const again = () => { app.relaunch(); app.quit(); };
 function keepFresh() {
   up = updater({ base, here: root, home: path.join(app.getPath('userData'), 'updates'), from: page(), say: (i) => say('update', i) });
   if (process.env.MOTE_SOON) return up.check().then((i) => { console.log('update', JSON.stringify(i)); if (i.ready) again(); else setTimeout(() => app.quit(), 6000); });
-  setTimeout(() => up.check(), 20000); setInterval(() => up.check(), 216e5);
+  setTimeout(() => up.check(), 20000); setInterval(() => up.check(), 18e5);
   setInterval(() => { if (up.info().ready && !open && !jobs.size && !recorder && !snipping && awake == null && isle.state().cover !== 2 && !isle.state().song?.playing && powerMonitor.getSystemIdleTime() > 300) again(); }, 60000);
 }
 handle('update', async (what) => { if (!up) return { version: null, on: false }; if (what === 'restart' && up.info().ready) { again(); return up.info(); } if (what === 'page') { const f = page(); if (f) shell.openExternal(f.replace(/\/latest\/download\/?$/, '')); return up.info(); } return what === 'check' ? up.check() : up.info(); });
