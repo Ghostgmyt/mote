@@ -331,6 +331,7 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 12 | Zoom, Webex, WhatsApp, Discord and Safari do not say when a call is on | Mote says Microphone on while it is, and does not guess more | Tested with a pretend list |
 | 13 | A video has no picture | The browser's icon stands for it | In the code |
 | 14 | Mote ends the hard way and its watcher runs on for ever | The watcher asks every few seconds whether Mote is still there. Before 0.11.1 that question did not work on a Mac | Proven on a Mac |
+| 15 | The menu bar comes out, pushes the tabs down, and the page is taken for a film | The strip may lie a little lower | Seen in the log of a real Mac, tested with those windows |
 
 ## Headphones, camera, USB drive, low battery, and downloads on a Mac
 

@@ -50,7 +50,7 @@ const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const nums = (d) => { const s = ObjC.unwrap(d.base64EncodedStringWithOptions(0)).replace(/=+$/, ''), b = [], o = []; let n = 0, k = 0; for (const c of s) { n = (n << 6) | B64.indexOf(c); k += 6; if (k >= 8) { k -= 8; b.push((n >> k) & 255); } n &= 0xffff; } for (let i = 0; i + 3 < b.length; i += 4) o.push((b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24) >>> 0); return o; };
 const pack = (l) => { const b = []; for (const v of l) b.push(v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24); let s = ''; for (let i = 0; i < b.length; i += 3) { const n = b[i] << 16 | (b[i + 1] || 0) << 8 | (b[i + 2] || 0); s += B64[n >> 18 & 63] + B64[n >> 12 & 63] + (i + 1 < b.length ? B64[n >> 6 & 63] : '=') + (i + 2 < b.length ? B64[n & 63] : '='); } return $.NSMutableData.alloc.initWithBase64EncodedStringOptions(s, 0); };
 const four = (s) => (s.charCodeAt(0) << 24 | s.charCodeAt(1) << 16 | s.charCodeAt(2) << 8 | s.charCodeAt(3)) >>> 0;
-let ask = (id, what) => { const a = pack([four(what), four('glob'), 0]), n = pack([0]); if ($.AudioObjectGetPropertyDataSize(id, a.mutableBytes, 0, null, n.mutableBytes)) return []; const size = nums(n)[0]; if (!size) return []; const d = $.NSMutableData.dataWithLength(size); return $.AudioObjectGetPropertyData(id, a.mutableBytes, 0, null, n.mutableBytes, d.mutableBytes) ? [] : nums(d); };
+let ask = (id, what, side = 'glob') => { const a = pack([four(what), four(side), 0]), n = pack([0]); if ($.AudioObjectGetPropertyDataSize(id, a.mutableBytes, 0, null, n.mutableBytes)) return []; const size = nums(n)[0]; if (!size) return []; const d = $.NSMutableData.dataWithLength(size); return $.AudioObjectGetPropertyData(id, a.mutableBytes, 0, null, n.mutableBytes, d.mutableBytes) ? [] : nums(d); };
 // The camera: whether one is on. The Mac does not say for which app, so Mote does not either. Nothing is looked at.
 let sight = false; try {
   ObjC.bindFunction('CMIOObjectGetPropertyDataSize', ['int', ['unsigned int', 'void *', 'unsigned int', 'void *', 'void *']]); ObjC.bindFunction('CMIOObjectGetPropertyData', ['int', ['unsigned int', 'void *', 'unsigned int', 'void *', 'unsigned int', 'void *', 'void *']]);
@@ -73,9 +73,11 @@ let power = false; try { ObjC.bindFunction('IOPMCopyAssertionsByProcess', ['int'
 const SURE = /^(Microsoft Teams Call in progress|Ongoing A\/V conference)/, WEB = /^WebRTC has active PeerConnections/, TELLS = /teams|facetime|^phone$/i;
 let awake = () => { const r = Ref(), o = []; if ($.IOPMCopyAssertionsByProcess(r)) return o; const d = r[0], ks = d.allKeys; for (let i = 0; i < ks.count; i++) for (const a of ObjC.deepUnwrap(d.objectForKey(ks.objectAtIndex(i))) || []) { const name = String(a.AssertName || ''); if (SURE.test(name) || WEB.test(name)) o.push({ pid: Number(js(ks.objectAtIndex(i))), name, since: +new Date(a.AssertStartWhen) || Date.now() }); } return o; };
 const kin = new Map(); let talk = null, looks = 0, web = null, ins = [];
+/** Whether any microphone is on, also one that was chosen inside an app, such as a headset's. Which devices have a microphone is only asked when something was plugged in or out. */
+let mics = [], micKey = ''; function micOn() { const l = ask(1, 'dev#'), k = l.join(); if (k !== micKey) { micKey = k; mics = l.filter((id) => ask(id, 'stm#', 'inpt').length > 0); } return mics.some((id) => ask(id, 'gone')[0] === 1); }
 /** The apps that take sound in right now. Going through all of them costs a little, so it is only done while a microphone is on. */
 function hearing(sure) {
-  const m = ask(1, 'dIn ')[0]; if (!sure && !(m && ask(m, 'gone')[0] === 1)) return []; const l = ask(1, 'prs#'), here = new Set(l); looks++; for (const id of [...kin.keys()]) if (!here.has(id)) kin.delete(id); for (const id of l) if (!kin.has(id) || (!kin.get(id) && looks % 20 === 0)) kin.set(id, owner(ask(id, 'ppid')[0]));
+  if (!sure && !micOn()) return []; const l = ask(1, 'prs#'), here = new Set(l); looks++; for (const id of [...kin.keys()]) if (!here.has(id)) kin.delete(id); for (const id of l) if (!kin.has(id) || (!kin.get(id) && looks % 20 === 0)) kin.set(id, owner(ask(id, 'ppid')[0]));
   return [...kin].filter(([id, a]) => a && ask(id, 'piri')[0] === 1).map(([, a]) => a);
 }
 function calls(slow) {
@@ -89,8 +91,8 @@ const running = () => { const d = {}, a = $.NSWorkspace.sharedWorkspace.runningA
 function covered() {
   const f = $.NSScreen.screens.objectAtIndex(0).frame.size, me = $.NSProcessInfo.processInfo.processIdentifier, l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0))) || [];
   const w = l.find((w) => w.kCGWindowLayer === 0 && w.kCGWindowOwnerPID !== me && w.kCGWindowBounds.Y === 0 && w.kCGWindowBounds.X === 0 && w.kCGWindowBounds.Width >= f.width && w.kCGWindowBounds.Height >= f.height); if (!w) return { level: 0, by: '', game: false, page: false }; let game = false; try { const u = $.NSRunningApplication.runningApplicationWithProcessIdentifier(w.kCGWindowOwnerPID).bundleURL; game = /games/.test(js($.NSBundle.bundleWithURL(u).objectForInfoDictionaryKey('LSApplicationCategoryType')) || ''); } catch (e) {}
-  // A browser that fills the screen keeps its tabs in a strip of its own along the top. A film that fills the screen has none.
-  const page = l.some((b) => b !== w && b.kCGWindowOwnerPID === w.kCGWindowOwnerPID && b.kCGWindowBounds.Y === 0 && b.kCGWindowBounds.Width >= f.width && b.kCGWindowBounds.Height >= 50 && b.kCGWindowBounds.Height < f.height / 4);
+  // A browser that fills the screen keeps its tabs in a strip of its own along the top. A film that fills the screen has none. The strip slides down a little when the menu bar comes out above it.
+  const page = l.some((b) => b !== w && b.kCGWindowOwnerPID === w.kCGWindowOwnerPID && b.kCGWindowBounds.Y >= 0 && b.kCGWindowBounds.Y < 60 && b.kCGWindowBounds.Width >= f.width && b.kCGWindowBounds.Height >= 50 && b.kCGWindowBounds.Height < f.height / 4);
   return { level: 2, by: w.kCGWindowOwnerName || '', game, page };
 }
 function run() {
