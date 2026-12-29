@@ -18,7 +18,7 @@ const whenUp = (f) => { if (down) later.push(f); else f(); };
 /** A game or a film fills the screen. Nothing opens by itself then. */
 const quietNow = () => isle.live.cover === 2;
 /** On a Mac people use full-screen for every app, not only for games. Nothing comes up by itself there, but whoever goes to the top gets Mote. */
-const shut = () => (quietNow() && !isle.live.mac) || isle.unwanted();
+const shut = () => quietNow() && !isle.live.mac;   // over an app from the list it only waits above the edge: going up there still brings it down
 /** One screen melts into the next: the old one is gone at once, the new one comes into focus. */
 const SOFT = { opacity: 0, filter: 'blur(8px)', transform: 'scale(.984)' };
 // The click itself comes a moment after the button is let go, and on a busy computer that can take a while. What waited only runs once the click has been, or clearly will not come.
@@ -414,7 +414,7 @@ function hover(p) {
   if (!can || spent) { clearTimeout(dwellT); dwellAt = null; return; }
   // No hand is ever quite still, so small movements along the edge still count as resting.
   // On the small island itself any movement counts as staying.
-  if (dwellAt && ((over && dwellOn) || Math.hypot(p.x - dwellAt.x, p.y - dwellAt.y) < (at ? 40 : 7))) return; dwellAt = p; dwellOn = over; clearTimeout(dwellT); dwellT = setTimeout(() => { dwellAt = null; if (!open && !feeding && !spent && !shut() && !isle.live.held) show(true, { focus: false }); }, !top_() ? 320 : isle.air() && over ? (isle.acts()[0]?.id === 'song' ? 750 : 420) : isle.live.mac ? (at ? 380 : 240) : isle.live.cover ? (isle.live.grip ? 110 : 300) : 170);
+  if (dwellAt && ((over && dwellOn) || Math.hypot(p.x - dwellAt.x, p.y - dwellAt.y) < (at ? 40 : 7))) return; dwellAt = p; dwellOn = over; clearTimeout(dwellT); dwellT = setTimeout(() => { dwellAt = null; if (!open && !feeding && !spent && !shut() && !isle.live.held) show(true, { focus: false }); }, !top_() ? 320 : isle.air() && over ? (isle.acts()[0]?.id === 'song' ? 750 : 420) : isle.live.mac ? (at ? 380 : 240) : isle.live.cover || isle.unwanted() ? (isle.live.grip ? 110 : 300) : 170);
 }
 api.on('press', () => { if (!open && isle.live.cover && !gripped()) { spent = true; clearTimeout(dwellT); dwellAt = null; } });
 api.on('pointer', hover);
