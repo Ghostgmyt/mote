@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 Add-Type @'
-using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Threading; using System.Diagnostics;
+using System; using System.IO; using Microsoft.Win32; using Microsoft.Win32.SafeHandles; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Threading; using System.Diagnostics;
 public static class V {
   public struct R { public int L,T,Rt,B; } public struct P { public int X,Y; }
   [StructLayout(LayoutKind.Sequential)] struct MI { public int Size; public R Mon; public R Work; public uint F; }
@@ -81,6 +81,17 @@ public static class V {
     // Something small can take the front for a moment while the game still fills the screen: a message, the volume, a launcher. The game is then still the first window under the top edge.
     int res=0; EnumWindows((h,l)=>{ if(!Seen(h)) return true; uint p; GetWindowThreadProcessId(h,out p); if(p==own) return true; if((GetWindowLong(h,-20)&0x20)!=0) return true; if(Title(h).Length==0) return true; string c=Cls(h); if(Desk(c)) return true;
       R q; GetWindowRect(h,out q); if(h==game && Game(GetWindowLong(h,-16),IsZoomed(h),c,q,m.Mon,Locked)){ res=2; return false; } if(q.T<m.Mon.T+34 && q.B>m.Mon.T+8 && q.L<mid+110 && q.Rt>mid-110){ res=1; Grip=!IsZoomed(h)&&(GetWindowLong(h,-16)&0x40000)!=0&&q.T>=m.Mon.T-10&&q.T<=m.Mon.T+4; return false; } return true; },IntPtr.Zero); return res; }
+  // Headphones and speakers that are connected right now, over Bluetooth or USB: name -> what it is. Windows keeps the list itself. A phone that plays through the computer, and the socket in a game controller, are no headphones.
+  public static Dictionary<string,int> Ears(){ var d=new Dictionary<string,int>(); using(var all=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render")){ if(all==null) return d; foreach(var g in all.GetSubKeyNames()) using(var k=all.OpenSubKey(g)){ object st=k==null?null:k.GetValue("DeviceState"); if(!(st is int)||(int)st!=1) continue; using(var p=k.OpenSubKey("Properties")){ if(p==null) continue;
+      string by=p.GetValue("{a45c254e-df1c-4efd-8020-67d146a850e0},24") as string, name=p.GetValue("{b3f8fa53-0004-438e-9003-51a46e139bfc},6") as string; object f=p.GetValue("{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},0"); int form=f is int?(int)f:-1; if(by==null||name==null) continue; if(Ear(by,form,name)) { name=Bare(name); if(!d.ContainsKey(name)||form!=1) d[name]=form; } } } } return d; }
+  public static bool Ear(string by,int form,string name){ bool head=form==3||form==5; if(by=="BTHENUM"||by=="BTHLEENUM"||by=="BTHLE") return head||form==1; if(by=="BTHHFENUM") return head; return by=="USB"&&head&&name.IndexOf("controller",StringComparison.OrdinalIgnoreCase)<0&&name.IndexOf("dualsense",StringComparison.OrdinalIgnoreCase)<0; }
+  public static string Bare(string n){ foreach(var x in new[]{" Hands-Free"," Stereo"}){ int i=n.IndexOf(x,StringComparison.OrdinalIgnoreCase); if(i>0) n=n.Substring(0,i); } return n.Trim(); }
+  // A drive counts when it hangs on USB or is a memory card. So a drive from the net or the cloud, that also gets a letter, stays quiet. Nothing on it is read.
+  [DllImport("kernel32.dll")] public static extern uint GetLogicalDrives();
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern SafeFileHandle CreateFile(string n, uint a, uint s, IntPtr x, uint c, uint f, IntPtr t);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool DeviceIoControl(SafeFileHandle h, uint c, byte[] i, int il, byte[] o, int ol, out int n, IntPtr x);
+  public static int Bus(char l){ using(var h=CreateFile(@"\\.\"+l+":",0,3,IntPtr.Zero,3,0,IntPtr.Zero)){ if(h.IsInvalid) return -1; var o=new byte[1024]; int n; return DeviceIoControl(h,0x2D1400,new byte[12],12,o,o.Length,out n,IntPtr.Zero)&&n>=32?BitConverter.ToInt32(o,28):-1; } }
+  public static bool Plugged(int bus){ return bus==7||bus==4||bus==12||bus==13; }
   // Every app with a normal window: "exe|id" -> title
   public static Dictionary<string,string> Apps(uint own){ var d=new Dictionary<string,string>(); EnumWindows((h,l)=>{ if(!IsWindowVisible(h)) return true; string t=Title(h); if(t.Length==0) return true; if((GetWindowLong(h,-20)&0x80)!=0) return true; int c=0; DwmGetWindowAttribute(h,14,out c,4); if(c==1||c==4) return true; // hidden by the app itself
       uint p; GetWindowThreadProcessId(h,out p); if(p==own) return true; string cl=Cls(h); if(Desk(cl)||cl=="ApplicationFrameWindow"||cl=="CabinetWClass") return true;
@@ -142,13 +153,13 @@ if ($Alerts -eq 'on') {
   } catch { Say @{ t = 'alerts'; access = 'Unavailable' } }
 }
 
-# Which app is using the microphone. Windows keeps this list itself, for Settings, Privacy. Nothing is ever listened to.
-$micKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'); $micSaid = ''
+# Which app is using the microphone, and which one the camera. Windows keeps this list itself, for Settings, Privacy. Nothing is ever listened to or looked at.
+$holds = @{}; foreach ($w in @('mic', 'microphone'), @('cam', 'webcam')) { $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\$($w[1])"); if ($k) { $holds[$w[0]] = @{ key = $k; said = '' } } }
 $ownExe = ''; try { $ownExe = (Get-Process -Id $OwnPid).Path } catch {}
-function Get-Mic {
-  $best = $null
+function Get-Holder($what) {
+  $h = $holds[$what]; if (-not $h) { return }; $root = $h.key; $best = $null
   foreach ($p in '', 'NonPackaged') {
-    $k = if ($p) { $micKey.OpenSubKey($p) } else { $micKey }; if (-not $k) { continue }
+    $k = if ($p) { $root.OpenSubKey($p) } else { $root }; if (-not $k) { continue }
     foreach ($name in $k.GetSubKeyNames()) {
       if ($name -eq 'NonPackaged') { continue }; $s = $k.OpenSubKey($name); if (-not $s) { continue }; $a = $s.GetValue('LastUsedTimeStart'); $z = $s.GetValue('LastUsedTimeStop'); $s.Close()
       if ($null -eq $z -or $z -ne 0 -or -not $a) { continue }; $exe = if ($p) { $name -replace '#', '\' } else { '' }; if ($exe -and $exe -eq $ownExe) { continue }
@@ -157,12 +168,23 @@ function Get-Mic {
       if (-not $best -or $a -gt $best.a) { $best = @{ a = $a; exe = $exe; name = $name } }
     }
   }
-  $key = if ($best) { "$($best.name)|$($best.a)" } else { '' }; if ($key -eq $script:micSaid) { return }; $script:micSaid = $key
-  if (-not $best) { Say @{ t = 'mic'; app = $null }; return }
+  $key = if ($best) { "$($best.name)|$($best.a)" } else { '' }; if ($key -eq $h.said) { return }; $h.said = $key
+  if (-not $best) { Say @{ t = $what; app = $null }; return }
   $nm = ''; if ($best.exe) { try { $nm = [Diagnostics.FileVersionInfo]::GetVersionInfo($best.exe).FileDescription } catch {}; if (-not $nm) { $nm = [IO.Path]::GetFileNameWithoutExtension($best.exe) } } else { $nm = (($best.name -split '_')[0] -split '\.')[-1] -creplace '(?<=[a-z])(?=[A-Z])', ' ' }
-  Say @{ t = 'mic'; app = $nm; exe = $best.exe; fam = $(if ($best.exe) { '' } else { $best.name }); since = [DateTimeOffset]::FromFileTime($best.a).ToUnixTimeMilliseconds() }
+  Say @{ t = $what; app = $nm; exe = $best.exe; fam = $(if ($best.exe) { '' } else { $best.name }); since = [DateTimeOffset]::FromFileTime($best.a).ToUnixTimeMilliseconds() }
 }
 
+$ears = $null
+function Get-Ears { $now = [V]::Ears(); if ($null -ne $script:ears) { foreach ($k in $now.Keys) { if (-not $script:ears.ContainsKey($k)) { Say @{ t = 'ears'; name = $k; speaker = ($now[$k] -eq 1) } } } }; $script:ears = $now }
+# A stick needs a moment before it can be read, so a new letter is looked at a few times. One that stays locked says nothing.
+$letters = [V]::GetLogicalDrives(); $fresh = @{}
+function Get-Drives {
+  $now = [V]::GetLogicalDrives(); for ($i = 2; $i -lt 26; $i++) { $b = [uint32]1 -shl $i; $l = [string][char](65 + $i); if (($now -band $b) -and -not ($script:letters -band $b)) { $script:fresh[$l] = 0 } elseif (-not ($now -band $b)) { $script:fresh.Remove($l) } }; $script:letters = $now
+  foreach ($l in @($script:fresh.Keys)) {
+    $d = New-Object IO.DriveInfo $l; if (-not $d.IsReady) { if (++$script:fresh[$l] -ge 12) { $script:fresh.Remove($l) }; continue }; $script:fresh.Remove($l)
+    if ([V]::Plugged([V]::Bus($l[0]))) { Say @{ t = 'drive'; path = "$($l):\"; name = $d.VolumeLabel; free = $d.AvailableFreeSpace; size = $d.TotalSize } }
+  }
+}
 [V]::WatchDrag(); $front = $null
 $clip = [V]::GetClipboardSequenceNumber(); $cover = -1; $free = 0; $held = $false; $apps = $null; $gone = @{}; $n = 0
 Say @{ t = 'ready' }
@@ -176,7 +198,8 @@ while ($true) {
   try { $w = [V]::Front([uint32]$OwnPid); if ($w -ne $front) { $front = $w; Say @{ t = 'front'; app = $w } } } catch {}
   if ($cover -ne 2 -or $n % 3 -eq 0) { try { Get-Song } catch {} }   # quickly, so a pause made elsewhere shows at once; slower while a game is on
   if ($nl -and $n % 5 -eq 0) { try { Get-Alerts } catch {} }
-  if ($micKey -and $n % 9 -eq 0) { try { Get-Mic } catch {} }
+  if ($n % 9 -eq 0) { try { Get-Holder 'mic' } catch {} } elseif ($n % 9 -eq 4) { try { Get-Holder 'cam' } catch {} }
+  if ($n % 6 -eq 1) { try { Get-Ears } catch {} } elseif ($n % 6 -eq 4) { try { Get-Drives } catch {} }
   if ($n % 4 -eq 0) {
     try {
       $now = [V]::Apps([uint32]$OwnPid)

@@ -330,3 +330,21 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 11 | An icon arrives after the call has ended | It is thrown away | Tested |
 | 12 | A video after a meeting in the same browser keeps the call going for ever | Without the microphone it ends after half a minute | Found on the Mac, fixed, tested with a pretend list |
 | 13 | A video has no picture | The browser's icon stands for it | In the code |
+
+## Headphones, camera, USB drive, low battery, and downloads on a Mac
+
+| # | What could happen | What Mote does | Checked |
+| --- | --- | --- | --- |
+| 1 | A phone that plays through the computer, or a game controller, is taken for headphones | Told apart by the kind of device and its name | Tested |
+| 2 | Headphones come and go while they connect, so the message comes twice | The same ones are named once in two minutes | In the code |
+| 3 | The battery of the headphones answers slowly or not at all | The message comes without it after five seconds | Tested without a battery |
+| 4 | Everything that is plugged in from the start is announced | The first look only remembers | Tested |
+| 5 | A cloud or network drive, or an opened disk image, is taken for a USB drive | Only drives on USB, FireWire or a card reader count | Tested on Windows |
+| 6 | A drive is locked or slow | Looked at for some seconds, then left alone. Nothing on it is read | In the code |
+| 7 | Mote's own mirror makes it say Camera on | It leaves itself out | Tested |
+| 8 | A video call shows as two things | Only the call shows | Tested |
+| 9 | The Mac does not say which app uses the camera | It only says Camera on, and guesses nothing | In the code |
+| 10 | The Mac asks about Downloads out of nowhere | Only after somebody turns it on in Settings, and then once | In the code |
+| 11 | The question is answered with no | The switch stays off and says where to allow it | In the code |
+| 12 | Safari keeps an unfinished download in a folder, and unpacks a finished one | Both are understood | Tested with pretend files |
+| 13 | A message lies over a game | Nothing shows there. A low battery waits until the game is over | Tested |

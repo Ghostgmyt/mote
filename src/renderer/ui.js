@@ -485,6 +485,15 @@ api.on('calendar', (r) => { if (r.ok && !open) { isle.peek([sym('calendar'), wor
 api.on('update', () => { if (tab === 'settings') redraw(); });
 api.on('power', async (on) => { if (!prefs.lights || isle.live.cover === 2) return; const b = await navigator.getBattery?.().catch(() => null); if (on) isle.glow('#30d158'); if (!open) { const n = b ? Math.round(b.level * 100) : null, r = el('span', `pw${on ? ' on' : n <= 20 ? ' low' : ''}`, n == null ? '' : `${n}%`), g = el('i'), f = el('u'); f.style.width = `${n ?? 60}%`; g.append(f); r.append(g); isle.peek([el('b', 'pw-t', on ? 'Charging' : 'On battery'), r], { ms: 2300, width: 262, height: 42, mood: 'slim' }); } });
 
+/** A battery in a few dots: how full, and green or red where that says something. */
+const cell = (n, on) => { const r = el('span', `pw${on ? ' on' : n <= 20 ? ' low' : ''}`, `${n}%`), g = el('i'), f = el('u'); f.style.width = `${n}%`; g.append(f); r.append(g); return r; };
+// A low battery is said twice: at 20 and at 10. Over a game it waits until the game is over.
+let lowAt = 100; const low = (b) => { if (b.charging) { lowAt = 100; return; } const n = Math.round(b.level * 100), at = n <= 10 ? 10 : n <= 20 ? 20 : 100; if (at >= lowAt) return; lowAt = at; if (open || prefs.acts === false) return; isle.peek([el('b', 'pw-t', 'Battery low'), cell(n)], { ms: 6000, width: 262, height: 42, mood: 'slim', urgent: true }); };
+const watchBattery = async (b) => { b ??= await navigator.getBattery?.().catch(() => null); if (!b) return; if (!b.charging && b.level <= 0.2) lowAt = b.level <= 0.1 ? 10 : 20; for (const e of ['levelchange', 'chargingchange']) b.addEventListener(e, () => low(b)); }; watchBattery();
+api.on('ears', (d) => { if (open) return; isle.peek([sym(d.speaker ? 'speaker' : 'headphones'), words(d.name, 'Connected'), ...(d.level == null ? [] : [cell(d.level, d.level > 20)])], { ms: 3600, width: 340 }); });
+const giga = (n) => (n >= 1e12 ? `${(n / 1e12).toFixed(1)} TB` : n >= 1e9 ? `${Math.round(n / 1e9)} GB` : `${Math.max(0, Math.round(n / 1e6))} MB`);
+api.on('drive', (d) => { if (open) return; const go = () => { api.send('open-file', d.path); isle.endPeek(); }; isle.peek([sym('drive'), words(d.name, d.size ? `${giga(d.free)} free of ${giga(d.size)}` : 'Plugged in'), btn('Open', (x) => { x.stopPropagation(); go(); })], { ms: 6000, width: 380, click: go }); });
+
 // ---------- What is going on ----------
 let going = []; const EV = 15 * 6e4, nearEvent = () => { const now = Date.now(), e = prefs.acts === false ? null : ahead.find((x) => !x.allDay && x.start - now < EV && x.start > now - 6e4); return e ? [{ id: 'event', app: '', start: e.start }] : []; };
 const gather = () => { const n = [...nearEvent(), ...going], k = JSON.stringify(n); if (k === JSON.stringify(isle.live.acts)) return; isle.live.acts = n; isle.refresh(); };
@@ -522,7 +531,7 @@ attach({ redraw, hide, give, tell: (t, ic) => tell(t, 2600, ic), tab: (t, a) => 
 attachCards({ stop: () => { if (job) api.send('stop', job); }, thumb: () => $('pane').querySelector('.pics img') ?? held.querySelector('.pics img'), run: quiet, finish: (r) => { drill = null; r.stopped ? go(-1) : finish(r, 'Send'); }, start, hide, tab: (t, a) => { pin(); go2(t, a); }, sent: () => { isle.glow('#30d158'); setTimeout(() => { if (tab === 'send') { hide(); reset(); } }, 1500); }, clear: () => { reset(false); go2('send'); }, pick: async () => { const f = await api.call('pick'); if (f) { await give({ files: f }); go2('send'); } } });
 isle.listenMode((m) => { if (m === 'open' || m === 'zones') isle.setOver(true); });
 place({ home: hi.home, side: hi.side, y: hi.y, height: innerHeight, bar: hi.bar, screen: hi.screen }); wear(prefs); verseRun(); if (hi.song) { isle.live.song = hi.song; shine(hi.song); } go2('home'); reset(false); home1.fresh(); clock(); isle.refresh();
-window.ui = { show, hide, give, go, go2, feed, choose, q, isle, aimZone, pin, hover, state: () => ({ open, glance, tab, screenState, rows, input, mode: isle.now(), asks }) };
+window.ui = { watchBattery, show, hide, give, go, go2, feed, choose, q, isle, aimZone, pin, hover, state: () => ({ open, glance, tab, screenState, rows, input, mode: isle.now(), asks }) };
 /** Every kind of thing Mote can show is drawn once, too faint to see. The graphics chip has to get ready for each the first time, and that used to be a small hitch at the worst moment, like pressing Translate. */
 let unfake = null;   // puts the real song back at once, if Mote is opened in the middle of this
 async function rehearse() {

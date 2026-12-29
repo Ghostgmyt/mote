@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id), body = document.body;
 export const TOP_W = 880, SIDE_W = 440, OPEN_W = 790, NOTCH_W = 800, ZONES_W = 560, SIDE_OPEN = 384;
 const sp = (x, speed, damp = 1, eps = 0.03) => new Spring(x, { speed, bounce: 1 - damp, eps });
 const w = sp(170, 0.4), h = sp(0, 0.4), r = sp(10, 0.4), f = sp(0, 0.3), cy = sp(400, 0.42), oy = sp(-50, 0.4), sw = sp(1, 0.24, 0.72, 0.0008), dk = sp(0, 0.4, 0.72, 0.004);
-export const live = { song: null, cover: 0, bar: 0, notch: { w: 0, h: 0 }, timer: null, job: null, recording: null, mac: false, glass: false, stay: 'auto', verse: null, at: 'top', y: 0.5, H: 800, near: false, screen: [1536, 864], size: 'fit', room: 0, acts: [], front: '', wide: OPEN_W, away: [] };
+export const live = { song: null, cover: 0, bar: 0, notch: { w: 0, h: 0 }, timer: null, job: null, recording: null, mac: false, glass: false, stay: 'auto', verse: null, at: 'top', y: 0.5, H: 800, near: false, screen: [1536, 864], size: 'fit', room: 0, acts: [], mirrorAt: 0, front: '', wide: OPEN_W, away: [] };
 /** It floats: a round pill a little below the edge. Only where nothing is there for it to grow out of. A notch or the long bar keep it attached. */
 export const air = () => !side() && !live.notch.h && !live.room;
 /** How high the pill is. On a Mac it fits inside the menu bar. */
@@ -37,7 +37,7 @@ export const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)), hh =
 // ---------- What it is ----------
 /** Everything going on, the most pressing first. What belongs to the app in front comes before the rest, so opening Claude shows Claude. */
 export function acts() {
-  const s = live.song, get = (id) => live.acts.filter((a) => a.id === id), o = [...(live.recording ? [{ id: 'rec' }] : []), ...(live.job ? [{ id: 'job' }] : []), ...(live.timer ? [{ id: 'timer' }] : []), ...get('event'), ...(live.recording ? [] : get('call')), ...(s?.playing ? [{ id: 'song', app: s.app }] : []), ...get('limit'), ...get('claude'), ...get('download')];
+  const s = live.song, get = (id) => live.acts.filter((a) => a.id === id), o = [...(live.recording ? [{ id: 'rec' }] : []), ...(live.job ? [{ id: 'job' }] : []), ...(live.timer ? [{ id: 'timer' }] : []), ...get('event'), ...(live.recording ? [] : get('call')), ...(Date.now() < live.mirrorAt + 6000 ? [] : get('camera')), ...(s?.playing ? [{ id: 'song', app: s.app }] : []), ...get('limit'), ...get('claude'), ...get('download')];
   const f = live.front.toLowerCase(), i = f ? o.findIndex((a) => a.app && (f.includes(a.app.toLowerCase()) || a.app.toLowerCase().includes(f))) : -1; if (i > 0 && !['rec', 'job'].includes(o[0].id)) o.unshift(...o.splice(i, 1)); return o;
 }
 const busyNow = () => acts().length > 0, first = () => acts()[0]?.id;
@@ -118,6 +118,7 @@ export const cover = (s) => s.art || (/safari|edge|chrome|firefox|opera|brave|vi
 const LOOK = {
   rec: () => [el('i', 'rec'), el('span', 'n'), el('i', 'rec')], job: () => [svg('sparkles'), ring(0.05, '#fff'), ring(0.05, '#fff')], timer: () => [ring(1), el('span', 'n'), ring(1)],
   event: () => [svg('calendar'), el('span', 'n'), svg('calendar')], call: (x) => { const c = () => { const i = el('i', 'on-air'); i.append(svg('mic')); return i; }, face = () => (x.icon ? art(x.icon) : c()), v = wave(); v.classList.add('talk'); return [face(), el('span', 'n go'), ...(x.call ? [v] : x.icon ? [c()] : []), face()]; },
+  camera: (x) => { const c = () => { const i = el('i', 'on-air'); i.append(svg('camera')); return i; }, n = el('span', 'n', 'Camera on'); return x.icon ? [art(x.icon), n, c(), art(x.icon)] : [c(), n, c()]; },
   song: () => { const v = wave(), c = () => (cover(live.song) ? art(cover(live.song)) : svg('music')); v.style.setProperty('--tint', live.song.tint); return [c(), v, c()]; },
   claude: () => [svg('bot'), el('span', 'n soft'), svg('bot')], limit: () => [svg('bot'), el('span', 'n'), ring(1, 'var(--bad)'), ring(1, 'var(--bad)')], download: () => [svg('file-down'), el('span', 'n'), svg('file-down')],
 };

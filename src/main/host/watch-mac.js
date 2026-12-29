@@ -49,6 +49,18 @@ const nums = (d) => { const s = ObjC.unwrap(d.base64EncodedStringWithOptions(0))
 const pack = (l) => { const b = []; for (const v of l) b.push(v & 255, v >> 8 & 255, v >> 16 & 255, v >>> 24); let s = ''; for (let i = 0; i < b.length; i += 3) { const n = b[i] << 16 | (b[i + 1] || 0) << 8 | (b[i + 2] || 0); s += B64[n >> 18 & 63] + B64[n >> 12 & 63] + (i + 1 < b.length ? B64[n >> 6 & 63] : '=') + (i + 2 < b.length ? B64[n & 63] : '='); } return $.NSMutableData.alloc.initWithBase64EncodedStringOptions(s, 0); };
 const four = (s) => (s.charCodeAt(0) << 24 | s.charCodeAt(1) << 16 | s.charCodeAt(2) << 8 | s.charCodeAt(3)) >>> 0;
 let ask = (id, what) => { const a = pack([four(what), four('glob'), 0]), n = pack([0]); if ($.AudioObjectGetPropertyDataSize(id, a.mutableBytes, 0, null, n.mutableBytes)) return []; const size = nums(n)[0]; if (!size) return []; const d = $.NSMutableData.dataWithLength(size); return $.AudioObjectGetPropertyData(id, a.mutableBytes, 0, null, n.mutableBytes, d.mutableBytes) ? [] : nums(d); };
+// The camera: whether one is on. The Mac does not say for which app, so Mote does not either. Nothing is looked at.
+let sight = false; try {
+  ObjC.bindFunction('CMIOObjectGetPropertyDataSize', ['int', ['unsigned int', 'void *', 'unsigned int', 'void *', 'void *']]); ObjC.bindFunction('CMIOObjectGetPropertyData', ['int', ['unsigned int', 'void *', 'unsigned int', 'void *', 'unsigned int', 'void *', 'void *']]);
+  $.NSBundle.bundleWithPath('/System/Library/Frameworks/CoreMediaIO.framework').load; sight = true;
+} catch (e) {}
+let askCam = (id, what) => { const a = pack([four(what), four('glob'), 0]), n = pack([0]); if ($.CMIOObjectGetPropertyDataSize(id, a.mutableBytes, 0, null, n.mutableBytes)) return []; const size = nums(n)[0]; if (!size) return []; const d = $.NSMutableData.dataWithLength(size); return $.CMIOObjectGetPropertyData(id, a.mutableBytes, 0, null, size, n.mutableBytes, d.mutableBytes) ? [] : nums(d); };
+let filming = false; function camera() { const on = askCam(1, 'dev#').some((id) => askCam(id, 'gone')[0] === 1); if (on !== filming) { filming = on; say({ t: 'cam', app: on ? 'Camera' : null, bare: true, since: Date.now() }); } }
+// Bluetooth headphones: a new sound device that is on Bluetooth. Its name and battery are asked for once, outside.
+let devices = null; function heads() { const now = ask(1, 'dev#'); if (!now.length) return; if (devices && now.some((id) => !devices.includes(id) && /^(blue|blea)$/.test(ask(id, 'tran').map((v) => String.fromCharCode(v >>> 24, v >> 16 & 255, v >> 8 & 255, v & 255)).join('')))) say({ t: 'ears' }); devices = now; }
+// Drives: only the list of what is plugged in, never what is on it.
+let disks = null; let mounted = () => { const l = $.NSFileManager.defaultManager.mountedVolumeURLsIncludingResourceValuesForKeysOptions($(), 2), o = []; for (let i = 0; i < l.count; i++) o.push(js(l.objectAtIndex(i).path)); return o; };
+function drives() { const now = mounted(); if (disks) for (const p of now) if (!disks.includes(p) && /^\/Volumes\/./.test(p)) say({ t: 'drive', path: p }); disks = now; }
 /** The app somebody would name. The sound itself is often in a helper: com.microsoft.teams2.modulehost belongs to Microsoft Teams, and what WebKit plays belongs to Safari. */
 let owner = (pid) => {
   const p = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid); if (!p || p.isNil()) return null; let id = js(p.bundleIdentifier) || ''; if (/^com\.apple\.WebKit/.test(id)) id = 'com.apple.Safari'; if (/^com\.apple\.avconferenced/.test(id)) id = 'com.apple.FaceTime';
@@ -91,6 +103,9 @@ function run() {
     if (n % 8 === 0 && (Req || told)) try { song(); } catch (e) { if (told) try { second(); } catch (x) {} }
     if (n % 20 === 8) try { const c = covered(), k = c.level + c.by + c.page; if (k !== cover) { cover = k; say({ t: 'cover', ...c }); } } catch (e) {}
     if (sound && n % 50 === 11) try { calls(); } catch (e) {}
+    if (sight && n % 50 === 27) try { camera(); } catch (e) {}
+    if (sound && n % 34 === 17) try { heads(); } catch (e) {}
+    if (n % 34 === 30) try { drives(); } catch (e) {}
     if (n % 8 === 3) try { const f = $.NSWorkspace.sharedWorkspace.frontmostApplication, m = f && !f.isNil() && Number(f.activationPolicy) === 0 ? js(f.localizedName) : ''; if (m && m !== 'Mote' && m !== 'Electron' && m !== front) { front = m; say({ t: 'front', app: m === 'Finder' ? '' : m }); } } catch (e) {}
     if (n % 25 === 0) try { const now = running(); for (const p in apps) if (!now[p] && told && told.via === apps[p]) { told = null; if (lastKey[0] === '2') { lastKey = 'none'; say({ t: 'media', on: false }); } } for (const p in apps) if (!now[p]) say({ t: 'closed', exe: p, id: '', name: apps[p], title: apps[p] }); apps = now; } catch (e) {}
     if (n % 500 === 0 && ear) ear.hash;   // still in use, for whoever tidies up
