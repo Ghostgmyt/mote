@@ -10,8 +10,9 @@ export function whose(xml) {
   const plain = (s) => { s = s.replaceAll('&amp;', '&'); try { return decodeURIComponent(s); } catch { return s; } }, l = plain(/\blaunch="([^"]*)"/.exec(xml)?.[1] ?? ''), p = /[?&;]?packagename=([^&;"\s]+)/i.exec(l)?.[1]; if (p && ID.test(p)) return SAME[p] ?? p;
   const site = /placement="attribution"[^>]*>\s*(?:https?:\/\/)?([\w.-]+)\s*</i.exec(xml)?.[1]?.toLowerCase(); return SITES[site] ?? null;
 }
+/** The message as Windows keeps it: which app it is from, and under which name Windows lists that sender. */
 let Db; async function note(id) {
-  if (!isWin || !Number.isInteger(id)) return null; let d; try { Db ??= (await import('node:sqlite')).DatabaseSync; d = new Db(path.join(process.env.LOCALAPPDATA, 'Microsoft/Windows/Notifications/wpndatabase.db'), { readOnly: true, timeout: 200 }); const r = d.prepare("select Payload from Notification where Id = ? and Type = 'toast'").get(id); return r ? whose(Buffer.from(r.Payload).toString('utf8')) : null; } catch (e) { console.info('no source for a message:', e.message.slice(0, 80)); return null; } finally { try { d?.close(); } catch {} }
+  if (!isWin || !Number.isInteger(id)) return null; let d; try { Db ??= (await import('node:sqlite')).DatabaseSync; d = new Db(path.join(process.env.LOCALAPPDATA, 'Microsoft/Windows/Notifications/wpndatabase.db'), { readOnly: true, timeout: 200 }); const r = d.prepare("select n.Payload, h.PrimaryId from Notification n join NotificationHandler h on h.RecordId = n.HandlerId where n.Id = ? and n.Type = 'toast'").get(id); return r ? { app: whose(Buffer.from(r.Payload).toString('utf8')), sender: r.PrimaryId } : null; } catch (e) { console.info('no source for a message:', e.message.slice(0, 80)); return null; } finally { try { d?.close(); } catch {} }
 }
 async function store(id, places) {
   const f = path.join(dir(), `${id}.png`); try { return `data:image/png;base64,${fs.readFileSync(f).toString('base64')}`; } catch {}
@@ -28,8 +29,8 @@ const sleeves = new Map(); export async function coverOf({ title, artist, dur })
     const u = h?.artworkUrl100?.replace('100x100', '400x400'); if (!u || !/^https:\/\/[\w.-]+\.mzstatic\.com\//.test(u)) return null; const i = await fetch(u, { signal: AbortSignal.timeout(8000) }), b = Buffer.from(await i.arrayBuffer()); if (!i.ok) throw new Error(`answer ${i.status}`); return b.length < 2e6 ? b : null; })().catch((e) => { console.info('no cover:', e.message.slice(0, 80)); sleeves.delete(key); return null; }); sleeves.set(key, p); return p;
 }
 /** Never keeps a message waiting: what is not here in time is here for the next one. */
-export async function faceOf(a, places = [], ms = 1500) {
-  const find = async () => { const id = await note(a.id); return (id && (await phone(id, places))) || (await host.appIcon(a.aumid)); }; return Promise.race([find().catch(() => null), new Promise((r) => setTimeout(r, ms, null))]);
+export async function faceOf(a, places = [], ms = 1500, onSender = () => {}) {
+  const find = async () => { const n = await note(a.id), id = n?.app; if (n?.sender) onSender(n.sender); return (id && (await phone(id, places))) || (await host.appIcon(a.aumid)); }; return Promise.race([find().catch(() => null), new Promise((r) => setTimeout(r, ms, null))]);
 }
 /** The icon of an app that was closed. */
 export async function faceOfApp({ id, exe }) { try { const i = (await host.appIcon(id)) ?? (isMac && exe ? await host.appIcon(exe) : null); if (i) return i; if (exe && fs.existsSync(exe)) { const n = await app.getFileIcon(exe, { size: 'normal' }); return n.isEmpty() ? null : n.toDataURL(); } } catch {} return null; }

@@ -449,7 +449,7 @@ function trayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Mote', ...(openKey ? { accelerator: openKey, registerAccelerator: false } : {}), click: () => { win.showInactive(); say('toggle'); } }, { type: 'separator' },
     { label: 'Live at the top of the screen', type: 'radio', checked: prefs.home === 'top', click: () => { isle.calls.set({ k: 'home', v: 'top' }); place(); } }, { label: 'Live on the side', type: 'radio', checked: prefs.home !== 'top', click: () => { isle.calls.set({ k: 'home', v: 'side' }); place(); } }, { type: 'separator' },
-    { label: 'Hide for an hour', click: () => { hiddenByHand = true; win.hide(); barWin?.hide(); clearTimeout(hourT); hourT = setTimeout(() => { if (!hiddenByHand) return; hiddenByHand = false; if (!gaming()) win?.showInactive(); bar(); }, 36e5); } }, { label: 'Show Mote', click: () => { hiddenByHand = false; win.showInactive(); bar(); aside(); } },
+    { label: 'Hide for an hour', click: () => { hiddenByHand = true; isle.unseen(true); win.hide(); barWin?.hide(); clearTimeout(hourT); hourT = setTimeout(() => { if (!hiddenByHand) return; hiddenByHand = false; isle.unseen(false); if (!gaming()) win?.showInactive(); bar(); }, 36e5); } }, { label: 'Show Mote', click: () => { hiddenByHand = false; isle.unseen(false); win.showInactive(); bar(); aside(); } },
     ...(app.isPackaged || process.env.MOTE_APP ? [{ label: isMac ? 'Open at login' : 'Start with Windows', type: 'checkbox', checked: login, click: (i) => { app.setLoginItemSettings({ openAtLogin: i.checked }); } }] : []),
     { type: 'separator' }, { label: 'Quit Mote', role: 'quit' },
   ]));

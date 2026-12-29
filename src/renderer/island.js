@@ -156,7 +156,8 @@ export function beat() {
 
 // ---------- A short look at something, then away ----------
 const queue = [];
-export function peek(node, { ms = 3200, width = 372, height = 60, click, urgent, ring, mood = '' } = {}) {
+export function peek(node, { ms = 3200, width = 372, height = 60, click, urgent, ring, mood = '', keep = false } = {}) {
+  if (keep && !ring && (live.cover === 2 || !isSmall() || unwanted())) { missed.push([node, { ms, width, height, click, mood, keep }]); missed.splice(0, missed.length - 3); return; }   // Windows does not show it, so it waits here
   if (live.cover === 2 && !ring) { if (urgent) { missed.push([node, { ms, width, height, click, mood }]); missed.splice(0, missed.length - 3); } return; }   // over a game nothing shows but a timer that rings
   if (!isSmall() || (unwanted() && !ring)) return; if (mood === 'song') { dropSongs(); if (songUp()) urgent = true; }   // a song never waits in line: the newest one takes the place of the one before
   if (mode === 'peek' && !urgent) { if (queue.length < 4) queue.push([node, { ms, width, height, click, mood }]); return; }
@@ -167,7 +168,7 @@ export const songUp = () => mode === 'peek' && body.dataset.peek === 'song';
 /** The music stopped, so nothing is said about it any more. Other messages keep their turn. */
 export function songOver() { dropSongs(); if (!songUp()) return; clearTimeout(peekT); mode = 'compact'; const q = queue.shift(); q ? peek(...q) : go(restMode()); }
 /** What came during a game and still matters, shown once it is over. */
-const missed = []; export const catchUp = () => { const l = missed.splice(0); if (!l.length) return; queue.push(...l.slice(1)); peek(...l[0]); };
+const missed = []; export const catchUp = () => { if (live.cover === 2 || !isSmall() || unwanted()) return; const l = missed.splice(0); if (!l.length) return; queue.push(...l.slice(1)); peek(...l[0]); };
 let overIt = false; export const setOver = (v) => { overIt = v; };
 export const endPeek = () => { queue.length = 0; if (mode === 'peek') { clearTimeout(peekT); mode = 'compact'; go(restMode()); } };
 export function glow(color) { if (still.matches) return; const g = $('light-run'); g.style.setProperty('--glow', color); g.classList.remove('go'); void g.offsetWidth; g.classList.add('go'); }

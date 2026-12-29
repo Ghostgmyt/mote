@@ -301,3 +301,14 @@ Nothing below has run on a Mac. I only have this Windows laptop.
 | 17 | The tabs underneath cannot be told from the page behind them | They are much darker, with a fine edge, and nearly solid until the glass is there | To be seen on a MacBook, over a white page |
 | 18 | After Mote closes on a Mac, nobody can type in the app they are looking at until they click it. This was a real bug: the Mac leaves the keyboard with the panel that had it | A click no longer takes the keyboard. Mote only has it while there is something to type into, or when it was opened with the keys, and hands it back as it closes | The cause and the cure tried on a MacBook with a real window |
 | 19 | The Mac keeps asking about Screen Recording. Its yes belongs to one exact copy of the app, so a second copy or a new download counts as another one | After two refusals Mote stops asking and says in Settings what to do. The copy for testing has a name of its own | To be seen on a MacBook |
+
+## Messages only once on Windows (29 December)
+| | What could happen | What Mote does | Checked |
+|---|---|---|---|
+| 1 | A message shows in Mote and pops up from Windows as well | The pop-up of that sender is switched off, with the switch Windows itself has for it. Whether that works at once is still to be seen with a real message | Switching tried with pretend senders |
+| 2 | A message is lost because Mote is open, a game is running, or the app in front is one it stays away from | It waits and is shown a moment after. It also stays in the list of Windows | The list was checked with real test messages |
+| 3 | Mote is closed or hidden, and nobody shows the messages | The pop-ups come back before it goes | Tested, 0.3 seconds |
+| 4 | Somebody had chosen something of their own there | It is noted first and put back exactly | Tested |
+| 5 | A call cannot be answered | Calls and what Windows itself says are never touched | Tested |
+| 6 | Mote is ended the hard way and then removed | Its uninstaller puts the pop-ups back | In the code |
+| 7 | Somebody wants both | Settings, Only in Mote | In the code |

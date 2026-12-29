@@ -142,7 +142,7 @@ panel.addEventListener('pointerdown', (e) => { if (isle.now() === 'peek') return
 /** A little after it closed, the pictures and pages it no longer shows are let go. */
 let tidyT;
 function hide() {
-  if (!open) return; open = false; clearTimeout(tidyT); tidyT = setTimeout(() => { if (!open) api.tidy(); }, 20000); home1.rest(); const was = glance; glance = false; closedAt = Date.now(); leave(); inner.inert = true; isle.go('compact'); isle.rest(); if (!was) api.send('open', false); q.blur(); isle.refresh();
+  if (!open) return; open = false; setTimeout(() => { if (!open) isle.catchUp(); }, 900); clearTimeout(tidyT); tidyT = setTimeout(() => { if (!open) api.tidy(); }, 20000); home1.rest(); const was = glance; glance = false; closedAt = Date.now(); leave(); inner.inert = true; isle.go('compact'); isle.rest(); if (!was) api.send('open', false); q.blur(); isle.refresh();
 }
 const battery = () => navigator.getBattery?.().then((b) => { const n = Math.round(b.level * 100), e = $('bat'); e.hidden = b.level === 1 && b.dischargingTime === Infinity && b.charging; e.className = b.charging ? 'full' : n <= 20 ? 'low' : ''; e.replaceChildren(document.createTextNode(`${n}%`), isle.svg(b.charging ? 'battery-charging' : n <= 20 ? 'battery-low' : 'battery')); }).catch(() => {});
 function reset(draw = true) { input = {}; items = []; drill = null; q.value = ''; screenState = 'list'; hold(); if (draw) { if (tab !== 'ask') go2('ask'); else go(); } }
@@ -468,7 +468,7 @@ api.on('dots', (d) => isle.dots(d)); api.on('grip', (g) => { isle.live.grip = g.
 const whole = (h) => Math.round(h * devicePixelRatio) / devicePixelRatio;   // whole dots of the screen, exactly as high as the bar
 api.on('room', (r) => { const h = whole(r); if (isle.live.room === h) return; if (open) hide(); isle.live.room = h; seat(); isle.jump(); isle.resettle(); isle.refresh(); });
 api.on('notch', (n) => { const was = isle.air(); isle.live.notch = n; isle.refit(); if (live && was !== isle.air()) { seat(); isle.jump(); } isle.refresh(); });
-api.on('alert', (a) => { if (!open) isle.peek([a.icon ? pic(a.icon) : sym('bell'), words(a.title, a.text || a.app), ...(a.eta ? [el('span', 'eta', a.eta)] : [])], { ms: 5200, width: 400 }); });
+api.on('alert', (a) => { isle.peek([a.icon ? pic(a.icon) : sym('bell'), words(a.title, a.text || a.app), ...(a.eta ? [el('span', 'eta', a.eta)] : [])], { ms: 5200, width: 400, keep: true }); });
 api.on('soon', (e) => { soon = e; if (open) return redraw(); const b = e.join ? [btn('Join', (x) => { x.stopPropagation(); api.call('join', e.join); isle.endPeek(); })] : []; b[0]?.classList.add('go'); isle.peek([sym('calendar'), words(e.title, `In ${e.mins} min`), ...b], { ms: 9000, width: 400, click: () => show(true, { on: 'today' }) }); });
 let ahead = []; api.on('day', (l) => { ahead = l; soon = l.find((e) => !e.allDay) ?? null; if (open && tab === 'home') paintHome(); });
 api.on('got', async (g) => { if (open) return redraw(); const [n] = await api.call('describe', g.files.slice(0, 1)); isle.glow('#fff'); isle.peek([n?.thumb ? pic(n.thumb) : sym('inbox'), words(g.files.length > 1 ? `${g.files.length} files arrived` : n?.name ?? 'A file arrived', `From ${g.from}, on your shelf`)], { ms: 6000, urgent: true, click: () => show(true, { on: 'shelf' }) }); });
@@ -488,7 +488,7 @@ api.on('power', async (on) => { if (!prefs.lights || isle.live.cover === 2) retu
 // ---------- What is going on ----------
 let going = []; const EV = 15 * 6e4, nearEvent = () => { const now = Date.now(), e = prefs.acts === false ? null : ahead.find((x) => !x.allDay && x.start - now < EV && x.start > now - 6e4); return e ? [{ id: 'event', app: '', start: e.start }] : []; };
 const gather = () => { const n = [...nearEvent(), ...going], k = JSON.stringify(n); if (k === JSON.stringify(isle.live.acts)) return; isle.live.acts = n; isle.refresh(); };
-api.on('acts', (l) => { going = l; gather(); if (open && tab === 'claude') redraw(); }); api.on('front', (a) => { if (a === isle.live.front) return; isle.live.front = a; isle.refresh(); }); setInterval(gather, 20000);
+api.on('acts', (l) => { going = l; gather(); if (open && tab === 'claude') redraw(); }); api.on('front', (a) => { if (a === isle.live.front) return; isle.live.front = a; isle.refresh(); setTimeout(() => { if (!open && !quietNow()) isle.catchUp(); }, 700); }); setInterval(gather, 20000);
 api.on('loaded', async (d) => { if (open) return; const [f] = await api.call('describe', [d.file]).catch(() => []) ?? [], tick = CHECK.cloneNode(true); tick.classList.add('tick'); if (open) return; isle.peek([f?.thumb ? pic(f.thumb) : sym('file-down'), words(d.name, f?.size ? `${f.size} in Downloads` : 'Downloaded'), tick], { ms: 2800, width: 380, click: () => { api.send('reveal', d.file); isle.endPeek(); } }); });
 api.on('claude-back', () => { if (open) return; isle.glow('#30d158'); isle.peek([sym('bot'), words('Claude is ready again', 'Your limit has started over')], { ms: 8000, width: 400, click: () => isle.endPeek() }); });
 const GO = { rec: 'ask', job: 'ask', timer: 'today', event: 'today', song: 'playing', claude: 'claude', limit: 'claude' }; $('bub').onclick = (e) => { e.stopPropagation(); show(true, { on: GO[e.currentTarget.dataset.id] ?? 'home' }); };
