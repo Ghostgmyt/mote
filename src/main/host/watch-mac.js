@@ -42,7 +42,8 @@ function song() {
 const running = () => { const d = {}, a = $.NSWorkspace.sharedWorkspace.runningApplications; for (let i = 0; i < a.count; i++) { const p = a.objectAtIndex(i); if (p.activationPolicy === 0 && p.bundleURL && !p.bundleURL.isNil()) d[js(p.bundleURL.path)] = js(p.localizedName); } return d; };
 function covered() {
   const f = $.NSScreen.screens.objectAtIndex(0).frame.size, me = $.NSProcessInfo.processInfo.processIdentifier, l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0))) || [];
-  return l.some((w) => w.kCGWindowLayer === 0 && w.kCGWindowOwnerPID !== me && w.kCGWindowBounds.Y === 0 && w.kCGWindowBounds.X === 0 && w.kCGWindowBounds.Width >= f.width && w.kCGWindowBounds.Height >= f.height) ? 2 : 0;
+  const w = l.find((w) => w.kCGWindowLayer === 0 && w.kCGWindowOwnerPID !== me && w.kCGWindowBounds.Y === 0 && w.kCGWindowBounds.X === 0 && w.kCGWindowBounds.Width >= f.width && w.kCGWindowBounds.Height >= f.height); if (!w) return { level: 0, by: '', game: false }; let game = false; try { const u = $.NSRunningApplication.runningApplicationWithProcessIdentifier(w.kCGWindowOwnerPID).bundleURL; game = /games/.test(js($.NSBundle.bundleWithURL(u).objectForInfoDictionaryKey('LSApplicationCategoryType')) || ''); } catch (e) {}
+  return { level: 2, by: w.kCGWindowOwnerName || '', game };
 }
 function run() {
   try { const s = $.NSScreen.screens.objectAtIndex(0), top = s.safeAreaInsets.top; say({ t: 'notch', h: top, w: top ? s.frame.size.width - s.auxiliaryTopLeftArea.size.width - s.auxiliaryTopRightArea.size.width : 0 }); } catch (e) {}
@@ -57,8 +58,8 @@ function run() {
     } catch (e) {}
     if (n % 7 === 0) try { const c = pb.changeCount; if (c !== clip) { clip = c; const ty = ObjC.deepUnwrap(pb.types) || []; say({ t: 'clip', secret: ty.some((x) => SECRET.includes(x)) }); } } catch (e) {}
     if (n % 6 === 0 && (Req || told)) try { song(); } catch (e) { if (told) try { second(); } catch (x) {} }
-    if (n % 16 === 8) try { const c = covered(); if (c !== cover) { cover = c; say({ t: 'cover', level: c }); } } catch (e) {}
-    if (n % 8 === 3) try { const f = $.NSWorkspace.sharedWorkspace.frontmostApplication, m = f && !f.isNil() ? js(f.localizedName) : ''; if (m && m !== 'Mote' && m !== 'Electron' && m !== front) { front = m; say({ t: 'front', app: m === 'Finder' ? '' : m }); } } catch (e) {}
+    if (n % 16 === 8) try { const c = covered(), k = c.level + c.by; if (k !== cover) { cover = k; say({ t: 'cover', ...c }); } } catch (e) {}
+    if (n % 8 === 3) try { const f = $.NSWorkspace.sharedWorkspace.frontmostApplication, m = f && !f.isNil() && f.activationPolicy === 0 ? js(f.localizedName) : ''; if (m && m !== 'Mote' && m !== 'Electron' && m !== front) { front = m; say({ t: 'front', app: m === 'Finder' ? '' : m }); } } catch (e) {}
     if (n % 25 === 0) try { const now = running(); for (const p in apps) if (!now[p] && told && told.via === apps[p]) { told = null; if (lastKey[0] === '2') { lastKey = 'none'; say({ t: 'media', on: false }); } } for (const p in apps) if (!now[p]) say({ t: 'closed', exe: p, id: '', name: apps[p], title: apps[p] }); apps = now; } catch (e) {}
     if (n % 500 === 0 && ear) ear.hash;   // still in use, for whoever tidies up
     if (n % 40 === 0 && $.getppid && $.getppid() === 1) return;   // Mote has gone, so stop too

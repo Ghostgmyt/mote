@@ -33,17 +33,23 @@ const sleeves = new Map(); async function sleeve(track) {
   try { const o = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(track)}`, { signal: AbortSignal.timeout(9000) }).then((r) => (r.ok ? r.json() : null)), u = new URL(o?.thumbnail_url ?? 'x:'); if (u.protocol !== 'https:' || !/(^|\.)(scdn\.co|spotifycdn\.com)$/.test(u.hostname)) return null; const b = Buffer.from(await fetch(u, { signal: AbortSignal.timeout(9000) }).then((r) => r.arrayBuffer())); sleeves.set(track, b); return b; } catch (e) { console.error('sleeve', e.message); return null; }
 }
 let askedAt = 0;
+/** On a Mac, everyday apps fill the screen too. With Always, Mote stays there, except over a game, or over the app whose film or music is playing. A short pause does not bring it back at once. */
+let full = 0, fullBy = '', fullGame = false, from = '', stoppedAt = 0, coverT; const plain = (a) => String(a ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), sameApp = (a, b) => { a = plain(a); b = plain(b); return !!a && !!b && (a.startsWith(b) || b.startsWith(a)); };
+function seeCover() {
+  clearTimeout(coverT); const left = song && !song.playing ? 30000 - (Date.now() - stoppedAt) : 0, watching = !!song && sameApp(from, fullBy) && (song.playing || left > 0), v = full === 2 && prefs.stay === 'always' && !fullGame && !watching ? 0 : full;
+  if (full === 2 && watching && !song.playing) coverT = setTimeout(seeCover, left + 50); if (v === cover) return; cover = v; if (cover === 2) busy(); onBar(); say('cover', cover);
+}
 function heard(m) {
   switch (m.t) {
     case 'media': {
-      if (!m.on) { song = null; return say('media', null); }
+      if (!m.on) { song = null; say('media', null); if (isMac) seeCover(); return; } if (song?.playing && !m.playing) stoppedAt = Date.now(); from = m.app; if (isMac) queueMicrotask(seeCover);
       const same = song && song.song === m.song, s = { ...m, app: niceApp(m.app), art: same ? song.art : null, glow: same ? song.glow : null, tint: same ? song.tint : '#e8e8ed', fresh: !same };
       if (m.art) dress(s, Buffer.from(m.art, 'base64')); else if (m.track && !s.art) sleeve(m.track).then((b) => { if (b && song?.song === m.song && !song.art) { dress(song, b); say('media', song); } });
       delete s.t; const id = m.app; s.icon = same ? song.icon : null; song = s; say('media', s); song.fresh = false; if (!s.icon) host.appIcon(id).then((i) => { if (i && song === s) { s.icon = i; say('media', s); } }); return;
     }
     case 'clip': if (waiting && !m.secret) seek(); if (!prefs.clips) return; if (m.secret) return; clips.take(describe).then((c) => c && say('clips')).catch((e) => console.error('clips', e.message)); return;
     case 'closed': { if (/(electron|mote|setup|install|unins|update)[^\\/]*$/i.test(m.exe)) return; closed = [{ ...m, at: Date.now() }, ...closed.filter((c) => c.exe !== m.exe)].slice(0, 8); return say('undo'); }
-    case 'cover': cover = m.level; grip = !!m.grip; held = !!m.held; say('grip', { grip, held }); if (cover === 2) busy(); onBar(); return say('cover', m.level);
+    case 'cover': if (isMac) { full = m.level; fullBy = m.by ?? ''; fullGame = !!m.game; return seeCover(); } cover = m.level; grip = !!m.grip; held = !!m.held; say('grip', { grip, held }); if (cover === 2) busy(); onBar(); return say('cover', m.level);
     case 'front': front = m.app ?? ''; say('front', front); return onBar();
     case 'mic': return acts.heardMic(m);
     case 'drag': return say('dragging', m.on);
@@ -128,7 +134,7 @@ export const calls = {
   'clip-list': (q) => clips.find(String(q ?? '')), 'clip-pin': (id) => { clips.pin(id); return clips.find(); }, 'clip-forget': (id) => { clips.forget(id); return clips.find(); },
   'clip-copy': (id) => clips.putBack(id), 'clip-use': (id) => { const c = clips.get(id); return c ? (c.files ? { files: c.files.filter((f) => fs.existsSync(f)) } : c.pic ? { files: [c.pic], label: 'Copied picture' } : c.kind === 'link' ? { url: c.text.trim() } : { text: c.text }) : null; },
   'undo-list': async () => { if (isMac) watchMoves(places()); return undoList(); }, 'undo-do': undo,
-  settings, set: async ({ k, v }) => { const before = prefs.alerts; if (!Object.hasOwn(SET, k)) return settings(); SET[k](v); if (k === 'receive' && v && !share.goodCode(prefs.code ?? '')) prefs.code = share.newCode(); savePrefs(); if (k === 'alerts' && (before === 'off') !== (prefs.alerts === 'off')) { access = null; setAlerts(prefs.alerts === 'off' ? 'off' : 'on'); } if (k === 'receive' || k === 'code') await listen(); if (k === 'ownCalendar') { day.forgetDay(); dayTick(); } if (k === 'clips' && !v) clips.forget(); if (k === 'claude') { try { if (v) { prefs.claudeKey ??= crypto.randomBytes(18).toString('base64url'); if (!(await agents.serve(prefs.claudeKey, (m) => say('claude', m)))) throw new Friendly('Another copy of Mote is already connected.'); agents.link(prefs.claudeKey); } else { agents.stop(); agents.unlink(); } } catch (e) { prefs.claude = !v; if (v) agents.stop(); say('settings'); savePrefs(); return { ...settings(), error: e instanceof Friendly ? e.message : 'Claude Code could not be connected.' }; } savePrefs(); } say('settings'); return settings(); },
+  settings, set: async ({ k, v }) => { const before = prefs.alerts; if (!Object.hasOwn(SET, k)) return settings(); SET[k](v); if (k === 'stay' && isMac) seeCover(); if (k === 'receive' && v && !share.goodCode(prefs.code ?? '')) prefs.code = share.newCode(); savePrefs(); if (k === 'alerts' && (before === 'off') !== (prefs.alerts === 'off')) { access = null; setAlerts(prefs.alerts === 'off' ? 'off' : 'on'); } if (k === 'receive' || k === 'code') await listen(); if (k === 'ownCalendar') { day.forgetDay(); dayTick(); } if (k === 'clips' && !v) clips.forget(); if (k === 'claude') { try { if (v) { prefs.claudeKey ??= crypto.randomBytes(18).toString('base64url'); if (!(await agents.serve(prefs.claudeKey, (m) => say('claude', m)))) throw new Friendly('Another copy of Mote is already connected.'); agents.link(prefs.claudeKey); } else { agents.stop(); agents.unlink(); } } catch (e) { prefs.claude = !v; if (v) agents.stop(); say('settings'); savePrefs(); return { ...settings(), error: e instanceof Friendly ? e.message : 'Claude Code could not be connected.' }; } savePrefs(); } say('settings'); return settings(); },
   'claude-list': () => agents.list(), 'claude-answer': ({ id, yes }) => agents.answer(String(id), yes === true ? true : yes === false ? false : null),
   'new-code': async () => { prefs.code = share.newCode(); savePrefs(); await listen(); return settings(); },
   'alert-settings': () => { shell.openExternal('ms-settings:notifications'); return true; },

@@ -101,8 +101,15 @@ const mine = { more: (p) => morePane(p), claude: (p) => claudePane(p), send: (p)
 function morePane(p) {
   const g = el('div', 'apps all'), go = (id) => () => { pin(); go2(id); }, L = [['calendar', 'Today', go('today')], ['clipboard', 'Copied', go('clips')], ['send', 'Send', go('send')], ['undo', 'Undo', go('undo')], ['alarm', 'Timer', () => setTimer()], ['mirror', 'Mirror', go('mirror')], ['note', 'Note', go('note')], ['envelope', 'Email', go('mail')], ...(linked ? [['bot', 'Claude', go('claude')]] : [['crop', 'Screen', () => tool({ id: 'snip', title: 'Use part of the screen' })]]), ['settings', 'Settings', go('settings')]];
   for (const [ic, name, f] of L) { const b = el('button', 'app'), i = el('i'); b.dataset.go = name.toLowerCase(); i.append(isle.svg(ic)); b.append(i, el('span', '', name)); b.onclick = f; g.append(b); }
-  const f = el('div', 'all-f'), w = $('when').cloneNode(true), b = $('bat').cloneNode(true); w.removeAttribute('id'); b.removeAttribute('id'); w.className = 'af-w'; b.classList.add('af-b'); f.append(w, b); p.append(g, f);
+  const f = el('div', 'all-f'), w = $('when').cloneNode(true), b = $('bat').cloneNode(true); w.removeAttribute('id'); b.removeAttribute('id'); w.className = 'af-w'; b.classList.add('af-b'); f.append(w, b); const n = notHere(); if (n) f.append(n); p.append(g, f);
 }
+/** One press, and Mote stays away from the app that is in front. It says so first, and can be taken back before it goes. */
+let goneT; function notHere() {
+  const a = isle.live.front; if (!a) return null; const b = el('button', 'af-n'), away = () => (prefs.away ?? []).includes(a), name = a.length > 24 ? `${a.slice(0, 23)}…` : a, draw = (t) => { b.textContent = t; }; draw(away() ? `Show in ${name} again` : `Don’t show in ${name}`); b.title = 'All of them are in Settings, under Never over these apps';
+  b.onclick = async () => { pin(); clearTimeout(goneT); const add = !away(), l = prefs.away ?? []; b.disabled = true; const s = await api.call('set', { k: 'away', v: add ? [...l, a] : l.filter((x) => x !== a) }); prefs = s; wear(s); b.disabled = false; b.classList.toggle('done', add); if (!add) return draw(`Shown in ${name}`); draw(`Hidden in ${name}. Undo`); goneT = setTimeout(() => { if (open && tab === 'more') hide(); }, 3500); }; return b;
+}
+// The other mouse button on the small island goes straight to that page.
+panel.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!open && ['compact', 'lip', 'step'].includes(isle.now())) show(true, { on: 'more' }); });
 const setTimer = () => { pin(); go2('ask'); choose({ id: 'timer', tool: true, title: 'Set a timer', ask: 'How long, like 10 min tea' }); };
 async function sendPane(p) { if (has() && input.files) return p.append(await sendCard(input, items)); p.append(await sendCard(null)); }
 async function pane(arg, dir = 0) {

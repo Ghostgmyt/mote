@@ -25,7 +25,8 @@ Why the warning? Windows and Apple show it for apps whose maker has not paid the
 ## Use it
 - On the desktop it is a small pill at the top. When a window reaches the top, it hides, so it never covers your tabs. Rest your pointer at the top middle to open it. Move away and it leaves.
 - The tabs are in the pill underneath. The last one, **More**, has everything else.
-- Want it always there, or never over one app? Settings, **Show it** and **Never over these apps**.
+- In the way in one app? Open **More** and press **Don’t show in …**, or press the small island with the other mouse button. The list is in Settings, **Never over these apps**.
+- Want it always there? Settings, **Show it**, **Always**. On a Mac that includes full screen, except over games and over a video playing there.
 - **Home** shows your song, your day, the weather, a mirror and your shelf. Click any of them. Start typing and it goes straight to **Ask**.
 - Click the weather to change the city, or between °C and °F.
 - Drag a file up there and let go on **Change**, **Send** or **Shelf**.
