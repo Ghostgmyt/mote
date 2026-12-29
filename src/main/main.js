@@ -88,14 +88,14 @@ function createWindow() {
   win.on('close', (e) => { if (!going) { e.preventDefault(); say('blur'); } }); for (const ev of ['query-session-end', 'session-end']) win.on(ev, () => { going = true; });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.on('blur', () => { if (!open || pinned || TEST) return; if (Date.now() - focusedAt > 700) return say('blur'); setTimeout(settle, 260); });
+  win.on('blur', () => { if (!open || pinned || TEST || (isMac && !hasKeys)) return; if (Date.now() - focusedAt > 700) return say('blur'); setTimeout(settle, 260); });
   win.webContents.on('render-process-gone', () => { hits = []; open = false; for (const j of jobs.values()) j.abort(); setTimeout(() => { if (win && !win.isDestroyed()) { if (!TEST) win.setOpacity(1); win.reload(); win.webContents.once('did-finish-load', () => { place(); if (!hiddenByHand) win.showInactive(); aside(); }); } }, 500); });
   win.loadFile(view('index.html'));
   win.webContents.once('did-finish-load', () => { drawn = true; place(); win.showInactive(); front(); aside(); });
 }
 /** Right after a click, a permission question or the window underneath can take the keyboard back for a moment. That is not somebody clicking away, so ask for it again before closing. */
 let focusedAt = 0;
-function settle() { if (!open || pinned || win.isDestroyed() || win.isFocused()) return; const p = screen.getCursorScreenPoint(), b = win.getBounds(); if (hits.some((r) => p.x - b.x >= r.x && p.x - b.x <= r.x + r.w && p.y - b.y >= r.y && p.y - b.y <= r.y + r.h)) win.focus(); else say('blur'); }
+function settle() { if ((isMac && !hasKeys) || !open || pinned || win.isDestroyed() || win.isFocused()) return; const p = screen.getCursorScreenPoint(), b = win.getBounds(); if (hits.some((r) => p.x - b.x >= r.x && p.x - b.x <= r.x + r.w && p.y - b.y >= r.y && p.y - b.y <= r.y + r.h)) win.focus(); else say('blur'); }
 let going = false; app.on('before-quit', () => { going = true; });
 let ignoring = true, last = { x: -1, y: -1 };
 function watchPointer() {
@@ -109,8 +109,12 @@ function watchPointer() {
 }
 
 async function look() { ctx = await host.context(); return ctx; }
+let hasKeys = false;
+/** A Mac keeps the keyboard with a panel that had it, even when the panel is only a small pill again. Then nobody can type in the app they are looking at. So it is only taken when it is needed, and handed back at once. */
+function takeKeys() { if (!open || !win || win.isDestroyed()) return; hasKeys = true; if (process.env.MOTE_CALM) return; win.setFocusable(true); focusedAt = Date.now(); if (!win.isFocused()) win.focus(); }
+function giveKeys() { if (!hasKeys) return; hasKeys = false; if (process.env.MOTE_CALM || win.isDestroyed()) return; win.setFocusable(false); win.blur(); win.showInactive(); front(); }
 async function setOpen(on) {
-  open = on;
+  open = !!on; if (isMac) { if (!on) { giveKeys(); win.setFocusable(false); front(); return aside(); } if (on === true) takeKeys(); look().then((v) => { if (open) say('context', contextFor(v)); }).catch(() => {}); return; }
   if (on) { const c = look(); await Promise.race([c, new Promise((r) => setTimeout(r, 260))]); if (!open) return; win.setFocusable(true); if (isWin) win.setSkipTaskbar(true); focusedAt = Date.now(); if (!process.env.MOTE_CALM) win.focus(); c.then((v) => say('context', contextFor(v))); }
   else { win.setFocusable(false); if (isWin) win.setSkipTaskbar(true); front(); aside(); }
 }
@@ -302,7 +306,7 @@ async function clipPicture() {
   for (const it of await clipboard.read()) { const type = it.types.find((x) => /^image\/(png|jpeg|bmp)/.test(x)); if (type) { const p = tmpFile(`.${type.split('/')[1]}`); await fsp.writeFile(p, Buffer.from(await (await it.getType(type)).arrayBuffer())); return p; } }
   return null;
 }
-async function pick() { pinned = true; try { const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] }); return r.canceled ? null : r.filePaths; } finally { pinned = false; win.focus(); } }
+async function pick() { pinned = true; try { const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] }); return r.canceled ? null : r.filePaths; } finally { pinned = false; if (!isMac || hasKeys) win.focus(); } }
 
 // ---------- Screen: choose an area, or a colour ----------
 async function grab(d) {
@@ -373,7 +377,9 @@ function tapped({ x, y }) { if (!win || win.isDestroyed() || pinned || recorder 
 /** While the page practises its movements at the start, the whole window is unseen. Never for long: if the page forgets, it comes back by itself. */
 let faintT; on('faint', (v) => { clearTimeout(faintT); if (TEST || !win || win.isDestroyed()) return; win.setOpacity(v ? 0 : 1); if (v) faintT = setTimeout(() => { if (win && !win.isDestroyed()) win.setOpacity(1); }, 14000); });
 on('raise', () => { if (win.isVisible()) { front(); win.moveTop(); } });   // another always-on-top window above it would take its clicks
-on('open', (v) => { setOpen(v).catch(console.error); });
+on('open', (v) => { setOpen(v).catch(console.error); }); on('keys', () => { if (isMac) takeKeys(); });
+/** The Mac said yes, but hands over no picture, which happens after Mote was downloaded anew. Asking again and again only brings its question back, so it stops until the look is chosen again. */
+on('no-picture', () => { if (isMac && !isle.picture.no) { isle.picture.no = true; say('settings'); } });
 /** The island was let go somewhere on the side: remember the height, and change edge or screen if the pointer is now nearer another one. */
 handle('move-end', (y) => {
   const p = screen.getCursorScreenPoint(), d = screen.getDisplayNearestPoint(p), a = d.workArea, side = p.x < a.x + a.width / 2 ? 'left' : 'right', jump = side !== prefs.side || d.id !== home().id;
@@ -409,11 +415,11 @@ handle('home', (v) => { isle.calls.set({ k: 'home', v }); place(); trayMenu(); r
 // Glass has to be left out of screen pictures, or it would see itself, like two mirrors.
 const guard = () => win.setContentProtection(!!prefs.hideShare || (prefs.look === 'glass'));
 handle('share-hidden', async (v) => { const s = await isle.calls.set({ k: 'hideShare', v }); guard(); return s; });
-handle('look', async (v) => { dots = ''; const s = await isle.calls.set({ k: 'look', v }); guard(); if (v === 'glass' && isMac && systemPreferences.getMediaAccessStatus('screen') !== 'granted') askScreen(); return s; });
+handle('look', async (v) => { dots = ''; isle.picture.no = false; const s = await isle.calls.set({ k: 'look', v }); guard(); if (v === 'glass' && isMac && systemPreferences.getMediaAccessStatus('screen') !== 'granted') askScreen(); return s; });
 /** A Mac lets an app see the screen only after its owner says so in System Settings. Asking once puts Mote in that list, and the right page opens. */
 function askScreen() { desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }).catch(() => {}); shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'); }
 const screens = new Map();   // asking for the list is slow, so each screen is looked up once
-handle('behind', async () => { if (prefs.look !== 'glass' || (isMac && systemPreferences.getMediaAccessStatus('screen') !== 'granted')) return null; guard(); const d = home(), b = win.getBounds(); if (!screens.has(d.id)) { const l = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }), f = l.find((x) => x.display_id === String(d.id)) ?? l[0]; if (f) screens.set(d.id, f.id); } const id = screens.get(d.id); return id ? { id, off: [b.x - d.bounds.x, b.y - d.bounds.y], disp: [d.bounds.width, d.bounds.height] } : null; });
+handle('behind', async () => { if (prefs.look !== 'glass' || isle.picture.no || (isMac && systemPreferences.getMediaAccessStatus('screen') !== 'granted')) return null; guard(); const d = home(), b = win.getBounds(); if (!screens.has(d.id)) { const l = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }), f = l.find((x) => x.display_id === String(d.id)) ?? l[0]; if (f) screens.set(d.id, f.id); } const id = screens.get(d.id); return id ? { id, off: [b.x - d.bounds.x, b.y - d.bounds.y], disp: [d.bounds.width, d.bounds.height] } : null; });
 handle('timer-stop', (id) => { clearTimeout(timers.get(id)); timers.delete(id); prefs.timers = prefs.timers.filter((t) => t.id !== id); savePrefs(); say('timers', prefs.timers); return true; });
 
 // ---------- Updates ----------

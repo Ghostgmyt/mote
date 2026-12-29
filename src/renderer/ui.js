@@ -93,7 +93,7 @@ let kept = null; const keeps = () => ['busy', 'done', 'chat'].includes(screenSta
 function go2(id, arg) {
   if (tab === 'ask') kept = keeps() ? viewBox.firstElementChild : null;
   const from = TABS.findIndex((t) => t[0] === tab), to = TABS.findIndex((t) => t[0] === id), dir = id === tab ? 0 : Math.sign(to - from) || 1; if (tab !== id) { leave(); if (usesList() || id === 'clips') { q.value = ''; } }
-  if (id !== 'ask') drill = null; tab = id; inner.dataset.tab = id; drawTabs(); widen(); mood(); const a = id === 'ask'; showField(); held.hidden = !a || !has(); $('under').hidden = id !== 'clips'; viewBox.hidden = !usesList(); $('pane').hidden = usesList() || id === 'home'; $('home').hidden = id !== 'home'; paintHome(); hint(); if (id === 'home') { home1.fresh(); if (dir) anim($('home'), SOFT, 300); isle.beat(); } else if (usesList()) { if (id === 'ask' && keeps() && kept) { if (viewBox.firstElementChild !== kept) viewBox.replaceChildren(kept); if (dir) anim(kept, SOFT, 300); } else { list = null; go(dir); } if (!glance) q.focus({ preventScroll: true }); } else pane(arg, dir);
+  if (id !== 'ask') drill = null; tab = id; if (typing()) takeKeys(); inner.dataset.tab = id; drawTabs(); widen(); mood(); const a = id === 'ask'; showField(); held.hidden = !a || !has(); $('under').hidden = id !== 'clips'; viewBox.hidden = !usesList(); $('pane').hidden = usesList() || id === 'home'; $('home').hidden = id !== 'home'; paintHome(); hint(); if (id === 'home') { home1.fresh(); if (dir) anim($('home'), SOFT, 300); isle.beat(); } else if (usesList()) { if (id === 'ask' && keeps() && kept) { if (viewBox.firstElementChild !== kept) viewBox.replaceChildren(kept); if (dir) anim(kept, SOFT, 300); } else { list = null; go(dir); } if (!glance) q.focus({ preventScroll: true }); } else pane(arg, dir);
 }
 let paneSeq = 0;
 const mine = { more: (p) => morePane(p), claude: (p) => claudePane(p), send: (p) => sendPane(p), mirror: (p) => home1.mirror(p, onLeave), mail: async (p) => { const off = await mailPane(p, { input, items, ui: { pin, run: (id, inp, opt) => quiet(id, inp, opt, () => {}), tab: (t, a) => go2(t, a), clear: () => { input = {}; items = []; hold(); go2('mail'); }, pick: async () => { const f = await api.call('pick'); if (f) { const was = tab; await give({ files: f }, { eat: false }); tab = was; go2('mail'); } }, failed: (t) => tell(`${t} Your words are kept in Email.`, 6000, 'x'), sent: (t, flew, gone) => { if (flew) isle.glow('#30d158'); if (gone && open) return; if (!gone) { reset(false); hide(); } tell(t, 3600, flew ? 'check' : 'envelope'); } } }); onLeave(off); } };
@@ -125,15 +125,19 @@ const redraw = () => whenUp(() => { if (open && !usesList() && tab !== 'home' &&
 $('gear').onclick = () => go2(tab === 'settings' ? 'home' : 'settings'); $('note').onclick = () => go2(tab === 'note' ? 'home' : 'note');
 /** What to show first: whatever matters right now. */
 const best = () => (asks.length || (['claude', 'limit'].includes(isle.acts()[0]?.id) && /claude/i.test(isle.live.front)) ? 'claude' : job || recording || (['busy', 'done', 'chat'].includes(screenState) && Date.now() - closedAt < 90000) || has() ? 'ask' : 'home');
-function show(fresh = true, { on, focus = true } = {}) {
+function show(fresh = true, { on, focus = true, keys = false } = {}) {
   if (!practising && faint) { used = true; $('pane').replaceChildren(); unfake?.(); open = false; hush(false); }   // somebody really wants it: the practice ends here
   if (open) { if (on) go2(on); if (focus) pin(); return; } isle.live.aside = false; clearTimeout(asideT); asideT = null; if (isle.live.mac && !isle.live.song) api.call('song-now').then((r) => { const was = isle.live.refused; isle.live.refused = r?.refused ?? null; if (was !== isle.live.refused && tab === 'playing') redraw(); }); open = true; been = false; clearTimeout(leaveT); leaveT = null; if (!used) $('pane').replaceChildren(); if (!practising) { used = true; unfake?.(); } glance = !focus; if (!practising) hush(false); near = {};
   const keep = job || (['busy', 'done', 'chat'].includes(screenState) && Date.now() - closedAt < 90000);
   inner.inert = false; api.send('raise'); if (!keep && fresh) reset(false); isle.go('open');
-  const next = on ?? best(); if (tab === 'ask') kept = keeps() ? viewBox.firstElementChild : null; tab = ''; go2(keep && !on ? 'ask' : next); if (keep && !on) $('view').hidden = false; if (focus) { api.send('open', true); if (usesList()) q.focus({ preventScroll: true }); } battery(); wall(); shelved();
+  const next = on ?? best(); if (tab === 'ask') kept = keeps() ? viewBox.firstElementChild : null; tab = ''; go2(keep && !on ? 'ask' : next); if (keep && !on) $('view').hidden = false; if (focus) opened(keys); battery(); wall(); shelved();
 }
 /** A click means it should stay until the person clicks away. */
-function pin() { if (!open || !glance) return; glance = false; api.send('open', true); if (usesList()) q.focus({ preventScroll: true }); }
+function pin() { if (!open || !glance) return; glance = false; opened(false); }
+/** On a Mac a click takes the keyboard away from nobody. Mote only has it while there is something to type into, or when it was opened with the keys. */
+const typed = 'textarea,[contenteditable],input:not([type=checkbox],[type=radio],[type=range],[type=button],[type=file],[type=color])', typing = () => usesList() || tab === 'note', takeKeys = () => { if (isle.live.mac && open && !glance) api.send('keys'); };
+function opened(keys) { api.send('open', isle.live.mac && !keys ? 'quiet' : true); if (usesList()) q.focus({ preventScroll: true }); if (typing()) takeKeys(); }
+addEventListener('pointerdown', (e) => { if (e.target.closest?.(typed)) { pin(); takeKeys(); } }, true); addEventListener('focusin', (e) => { if (e.target.matches?.(typed)) takeKeys(); });
 panel.addEventListener('pointerdown', (e) => { if (isle.now() === 'peek') return; if (!open) { if (['compact', 'lip', 'step'].includes(isle.now()) && !e.target.closest('#step .round')) grab(e); return; } pin(); }, true);
 /** A little after it closed, the pictures and pages it no longer shows are let go. */
 let tidyT;
@@ -416,7 +420,7 @@ api.on('press', () => { if (!open && isle.live.cover && !gripped()) { spent = tr
 api.on('pointer', hover);
 api.on('context', (c) => whenUp(() => { near = c; if (open && tab === 'ask' && screenState === 'list' && !has() && !q.value && !drill) go(); }));
 api.on('blur', () => { if (own || (feeding && Date.now() - dragAt < 1500)) return; if (feeding) { holding = false; feed(false); } hide(); });
-api.on('toggle', (on) => { const t = typeof on === 'string' ? on : null; open && !glance && (!t || t === tab) ? hide() : show(true, { on: t ?? best() }); });
+api.on('toggle', (on) => { const t = typeof on === 'string' ? on : null; open && !glance && (!t || t === tab) ? hide() : show(true, { on: t ?? best(), keys: true }); if (open && isle.live.mac) api.send('keys'); });
 api.on('deliver', (r) => deliver(r));
 api.on('progress', (m) => { const f = hooks.get(m.job); if (f) { if (m.p != null) { f(m.p); if (isle.live.job) { isle.live.job.p = m.p; isle.tick(); } } return; } if (lastBusy?.my !== m.job) return; if (m.p != null) { barX.go(Math.max(barX.to, m.p)); if (isle.live.job) { isle.live.job.p = m.p; isle.tick(); } } if (m.note) lastBusy.nt.textContent = m.note; });
 api.on('partial', (m) => { if (lastBusy?.my !== m.job) return; lastBusy.want = m.text; if (lastBusy.chat) { speakUp(lastBusy.t); if (!lastBusy.on) { lastBusy.on = true; flow(lastBusy); } return; } if (!lastBusy.t) { const t = lastBusy.t = page(input.text?.length); lastBusy.b.querySelector('.bar').replaceWith(t); lastBusy.nt.textContent = 'Writing'; flow(lastBusy); } });
@@ -512,7 +516,7 @@ api.on('claude', ({ list: l, event: e }) => {
 });
 
 const greet = async (n = 0) => { try { return await api.call('hello'); } catch (e) { if (n > 40) throw e; await new Promise((r) => setTimeout(r, 150)); return greet(n + 1); } };   // never left half drawn because the app was a moment slower
-const hi = await greet(); isle.useIcons(hi.icons); isle.useBehind(() => api.call('behind')); prefs = hi.settings; linked = !!prefs.claude; isle.live.mac = hi.mac; isle.live.cover = hi.cover; isle.live.grip = hi.grip; isle.live.held = !!hi.held; isle.live.room = whole(hi.room ?? 0); isle.live.front = hi.front ?? ''; timers = hi.timers; setTimers(timers);
+const hi = await greet(); isle.useIcons(hi.icons); isle.useBehind(() => api.call('behind')); isle.useRefused(() => { if (isle.live.mac) api.send('no-picture'); }); prefs = hi.settings; linked = !!prefs.claude; isle.live.mac = hi.mac; isle.live.cover = hi.cover; isle.live.grip = hi.grip; isle.live.held = !!hi.held; isle.live.room = whole(hi.room ?? 0); isle.live.front = hi.front ?? ''; timers = hi.timers; setTimers(timers);
 $('gear').replaceChildren(isle.svg('settings')); { const m = isle.svg('search'); m.classList?.add('mag'); $('back').after(m); } $('note').replaceChildren(isle.svg('note')); delete $('tabs').dataset.has; live = true; for (const [i, n, t, u] of [[0, 'wand-sparkles', 'Change', 'Convert, edit, print'], [1, 'send', 'Send', 'To any device'], [2, 'inbox', 'Shelf', 'Keep it handy']]) zones[i].append(isle.svg(n), el('b', '', t), el('small', '', u));
 attach({ redraw, hide, give, tell: (t, ic) => tell(t, 2600, ic), tab: (t, a) => { pin(); go2(t, a); }, dragOut, pin, focused: () => open && !glance });
 attachCards({ stop: () => { if (job) api.send('stop', job); }, thumb: () => $('pane').querySelector('.pics img') ?? held.querySelector('.pics img'), run: quiet, finish: (r) => { drill = null; r.stopped ? go(-1) : finish(r, 'Send'); }, start, hide, tab: (t, a) => { pin(); go2(t, a); }, sent: () => { isle.glow('#30d158'); setTimeout(() => { if (tab === 'send') { hide(); reset(); } }, 1500); }, clear: () => { reset(false); go2('send'); }, pick: async () => { const f = await api.call('pick'); if (f) { await give({ files: f }); go2('send'); } } });

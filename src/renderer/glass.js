@@ -44,8 +44,8 @@ export async function start(ask) {
   starting = (async () => {
     try {
       const s = await ask(); if (!s) { tired = Date.now() + 8000; return; } ({ off, disp } = s); const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: s.id, maxFrameRate: 30, maxWidth: 1920, maxHeight: 1200 } } });
-      if (!want) { st.getTracks().forEach((t) => t.stop()); return; } stream = st; const track = st.getVideoTracks()[0]; track.onended = stop; reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader(); read(reader, st);
-    } catch (e) { tired = Date.now() + 8000; console.info('glass', e.name); } finally { starting = null; }
+      if (!want) { st.getTracks().forEach((t) => t.stop()); return; } stream = st; fails = 0; const track = st.getVideoTracks()[0]; track.onended = stop; reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader(); read(reader, st);
+    } catch (e) { tired = Date.now() + 8000; console.info('glass', e.name); if (++fails === 2) onRefused(); } finally { starting = null; }
   })(); return starting;
 }
 /** Stops looking at the screen. The last picture stays on the graphics chip, so the next opening is glass from its first moment, and the new picture follows a blink later. */
@@ -58,6 +58,7 @@ export function wipe() { see(false); last = ''; if (gl) { gl.disable(gl.SCISSOR_
 /** Keeps the picture ready for a few seconds, so opening again is instant. */
 export const pause = () => { if (stream || starting) idleT ??= setTimeout(stop, 12000); };   // a countdown already running is never restarted
 export const listen = (f) => { onReady = f; };
+let fails = 0, onRefused = () => {}; export const refused = (f) => { onRefused = f; };
 export const ready = () => ok;
 export const amount = () => shown; export const visible = () => seen;
 /** ink: how much of it is black at the top. more: a second piece under it, for the tabs: x, y, w, h, how much. */

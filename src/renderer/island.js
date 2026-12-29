@@ -89,7 +89,7 @@ export function go(next) {
   if (next !== 'compact' || before !== 'compact') body.classList.toggle('closing', ['open', 'zones'].includes(before) && next === 'compact'); $('step').classList.toggle('on', next === 'step'); $('compact').classList.toggle('on', next === 'compact'); $('peek').classList.toggle('on', next === 'peek'); if (next !== 'peek') delete body.dataset.peek; $('zones').classList.toggle('on', next === 'zones'); $('inner').classList.toggle('on', next === 'open'); body.dataset.m = next;
   if (next !== 'peek') clearTimeout(peekT); popped(); move(before); beat(); if (before !== next) onMode(next, before);
 }
-let behind = () => null; export const useBehind = (f) => { behind = f; }; glass.listen(() => wake());
+let behind = () => null; export const useBehind = (f) => { behind = f; }; glass.listen(() => wake()); export const useRefused = (f) => glass.refused(f);
 /** The glass look was turned off: stop looking at the screen and take the glass away. */
 export const noGlass = () => { glass.stop(true); noFrost(); };
 /** At rest it is solid black, like a real notch. It turns to glass within the first bit of growing, and back again in the last bit of shrinking. */
