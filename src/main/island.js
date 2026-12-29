@@ -142,7 +142,7 @@ export function begin(o) {
   startWatch(heard, prefs.alerts === 'off' ? 'off' : 'on'); if (isWin) watchMoves(places()); listen(); if (prefs.claude && prefs.claudeKey) agents.serve(prefs.claudeKey, (m) => { say('claude', m); acts.push(); });
   acts.begin({ tell: (l) => say('acts', l), on: () => prefs.acts !== false, claude: () => (prefs.claude ? agents.list() : []), limit: () => (prefs.claude ? agents.limit() : null), done: (d) => say('loaded', d), back: () => say('claude-back'), dir: isWin ? app.getPath('downloads') : null });   // on a Mac, looking into Downloads would bring up a question nobody expects
   powerMonitor.on('on-ac', () => say('power', true)); powerMonitor.on('on-battery', () => say('power', false));
-  setInterval(() => music.heard(song), 5000).unref?.(); dayTick(); dayT = setInterval(dayTick, 30000); powerMonitor.on('resume', () => { day.forgetDay(); dayTick(); });
+  host.minding(); setInterval(() => music.heard(song), 5000).unref?.(); dayTick(); dayT = setInterval(dayTick, 30000); powerMonitor.on('resume', () => { day.forgetDay(); dayTick(); });
 }
 export const testHeard = heard;
 export function end() { agents.stop(); clearInterval(dayT); stopWatch(); stopMoves(); share.stopPhone(); share.stopReceive(); clips.save(true); }

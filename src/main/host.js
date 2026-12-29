@@ -116,6 +116,14 @@ async function readApps() {
 }
 const calm = !!process.env.MOTE_CALM;   // see main.js: a calm test opens nothing
 /** The app's own icon, as a picture for the page. Asked for once per app. */
+/** Newer Macs no longer start a closed app because somebody asks it something. So it is started first, in the background, and asked again if it was not quite ready. Says whether it had to be started. */
+export async function awake(name, script, { hidden = true, quit = false } = {}) {
+  const on = async () => (await osa(`application "${name}" is running`)) === 'true'; let woke = false;
+  if (!(await on())) { woke = true; await run('open', [hidden ? '-gj' : '-g', '-a', name]); for (let i = 0; i < 40 && !(await on()); i++) await new Promise((r) => setTimeout(r, 250)); }
+  try { for (let i = 0; ; i++) try { return await osa(script); } catch (e) { if (i >= 5 || !/-600\b|-609\b/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 700)); } }
+  finally { if (woke && quit) await osa(`tell application "${name}" to if not frontmost then quit`).catch(() => {}); }
+}
+export const isUp = async (name) => (await osa(`application "${name}" is running`).catch(() => 'true')) === 'true';
 /** Electron only hands out a Mac icon of 32 points, which is a blur on a sharp screen. The Mac itself draws it at any size. */
 const macIcon = async (p) => { try { const s = (await run('osascript', ['-l', 'JavaScript', '-e', `ObjC.import('AppKit'); function run(a) { const n = 192, r = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, n, n, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0), i = $.NSWorkspace.sharedWorkspace.iconForFile(a[0]); $.NSGraphicsContext.saveGraphicsState; $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(r)); i.drawInRectFromRectOperationFraction($.NSMakeRect(0, 0, n, n), $.NSZeroRect, 2, 1); $.NSGraphicsContext.restoreGraphicsState; return ObjC.unwrap(r.representationUsingTypeProperties(4, $()).base64EncodedStringWithOptions(0)); }`, p])).trim(); if (/^iVBOR/.test(s)) return `data:image/png;base64,${s}`; console.info('no sharp icon', s.slice(0, 80)); } catch (e) { console.info('no sharp icon', String(e.message).slice(0, 120)); } return null; };
 const faces = new Map(); export function appIcon(id) { if (!id) return Promise.resolve(null); if (!faces.has(id)) faces.set(id, (async () => { try { if (isWin) { const { png } = await ask('appicon', { key: id }, 8000); return png ? `data:image/png;base64,${png}` : null; } if (isMac) { const p = [id, `/Applications/${id}.app`, `/System/Applications/${id}.app`].find((x) => x.startsWith('/') && fs.existsSync(x)); return p ? (await macIcon(p)) ?? (await app.getFileIcon(p, { size: 'normal' })).toDataURL() : null; } } catch (e) { console.info('no icon for', id, e.message.slice(0, 80)); } return null; })()); return faces.get(id); }
@@ -156,9 +164,14 @@ export const useOutput = (key) => ask('useout', { key }, 5000);
 export async function binned(max = 12) {
   if (isWin) return (await ask('binned', { max }, 10000)).list;
   if (!isMac) return [];
-  const t = await osa('set AppleScript\'s text item delimiters to linefeed\ntell application "Finder" to set l to name of every item of trash\nl as text');   // all at once: asked one by one, newer Macs refuse
-  return t.split('\n').filter(Boolean).slice(-max).reverse().map((name) => ({ id: name, name, from: '', at: null }));
+  // All at once: asked one by one, newer Macs refuse. Names come by the alphabet, and nobody says when something was deleted. So Mote remembers what it has seen: whatever is new since then comes first, the rest by when it was last changed.
+  const t = await osa('set o to {}\ntell application "Finder"\nset n to name of every item of trash\nset d to {}\ntry\nset d to modification date of every item of trash\nend try\nend tell\nif class of n is not list then set n to {n}\nif class of d is not list then set d to {d}\nset z to current date\nrepeat with i from 1 to count of n\nset x to ""\ntry\nset x to (z - (item i of d)) as text\nend try\nset end of o to x & character id 31 & (item i of n)\nend repeat\nset AppleScript\'s text item delimiters to character id 30\no as text');
+  const l = t.split('\x1e').filter((x) => x.includes('\x1f')).map((x) => { const [ago, name] = x.split('\x1f'); return { name, ago: parseFloat(ago.replace(',', '.')) || 9e9 }; }), f = path.join(app.getPath('userData'), 'bin-seen.json'); let had = null; try { had = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
+  const now = Date.now(), seen = Object.fromEntries(l.map((x) => [x.name, Object.hasOwn(had ?? {}, x.name) ? had[x.name] : had ? now : 0])); try { fs.writeFileSync(f, JSON.stringify(seen)); } catch {}
+  return l.sort((p, q) => seen[q.name] - seen[p.name] || p.ago - q.ago).slice(0, max).map(({ name }) => ({ id: name, name, from: '', at: null }));
 }
+/** Looks now and then, so that what is deleted later is known to be new. Only for somebody who has used it, or the Mac would ask about Finder out of nowhere. */
+export function minding() { if (!isMac) return; const look = () => { if (fs.existsSync(path.join(app.getPath('userData'), 'bin-seen.json'))) binned(1).catch(() => {}); }; setTimeout(look, 30000).unref?.(); setInterval(look, 18e5).unref?.(); }
 export async function unbin(id) {
   if (isWin) return (await ask('unbin', { key: id }, 20000)).path;
   // Finder has a Put Back command but no way to call it by name, so press its own shortcut on the chosen item.

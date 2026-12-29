@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import ICAL from 'ical.js';
 import { isWin, isMac, Friendly } from './util.js';
-import { ask, osa } from './host.js';
+import { ask, awake, isUp } from './host.js';
 const JOIN = /https:\/\/(?:[\w-]+\.)*(?:zoom\.us\/(?:j|my|w)\/|meet\.google\.com\/|teams\.microsoft\.com\/(?:l\/meetup-join|meet)\/|teams\.live\.com\/meet\/|[\w-]+\.webex\.com\/|whereby\.com\/|meet\.jit\.si\/)[^\s"'<>\\]*/i;
 export const joinOf = (...t) => { const m = JOIN.exec(t.filter(Boolean).join('\n')); return m ? m[0].replace(/[).,;]+$/, '') : null; };
 export const linkOf = (s) => { s = String(s).trim().replace(/^webcals?:/i, 'https:'); let u; try { u = new URL(s); } catch { return null; } return u.protocol === 'https:' ? u.href : null; };
@@ -31,18 +31,20 @@ async function fetchText(src) {
 /** A calendar's private link, wherever it was copied from. */
 export const calLink = (t) => { const m = /(?:https|webcals?):\/\/[^\s"'<>]+/i.exec(String(t ?? '').trim()); return m && /\.ics(\?|$)|\/ical\/|caldav\.icloud\.com\/published/i.test(m[0]) ? linkOf(m[0]) : null; };
 export async function check(src) { const t = await fetchText(src); if (!/BEGIN:VCALENDAR/.test(t)) throw new Friendly('That link is not a calendar. In Google Calendar, use “Secret address in iCal format”.'); read(t, Date.now(), Date.now() + 864e5); return true; }
-async function system(days) {
+let woken = 0, last = [];   // a closed Calendar is opened, unseen, at most every half hour, and closed again
+async function system(days, force) {
   if (isWin) return (await ask('outlook', { days }, 20000)).list.map((e) => ({ ...e, join: joinOf(e.where, e.body), body: undefined }));
   if (isMac) {
-    const t = await osa(`set a to current date\nset b to a + ${days} * days\nset o to ""\ntell application "Calendar"\nrepeat with c in calendars\nrepeat with e in (every event of c whose end date > a and start date < b)\nset d to ""\ntry\nset d to description of e\nend try\nset l to ""\ntry\nset l to location of e\nend try\nset o to o & (summary of e) & character id 31 & ((start date of e) - a) & character id 31 & ((end date of e) - a) & character id 31 & (allday event of e) & character id 31 & l & character id 31 & d & character id 30\nend repeat\nend repeat\nend tell\no`);
-    const now = Date.now(); return t.split('\x1e').filter((x) => x.trim()).map((x) => { const [title, s, e, all, where, d] = x.split('\x1f'); const start = now + parseFloat(s.replace(',', '.')) * 1000; return { id: `${title}|${Math.round(start / 6e4)}`, title: title.trim(), start, end: now + parseFloat(e.replace(',', '.')) * 1000, allDay: all === 'true', where: where === 'missing value' ? '' : where, join: joinOf(where, d) }; });
+    if (!force && Date.now() - woken < 18e5 && !(await isUp('Calendar'))) return last.filter((e) => e.end > Date.now()); if (!(await isUp('Calendar'))) woken = Date.now();
+    const t = await awake('Calendar', `set a to current date\nset b to a + ${days} * days\nset o to ""\ntell application "Calendar"\nrepeat with c in calendars\nrepeat with e in (every event of c whose end date > a and start date < b)\nset d to ""\ntry\nset d to description of e\nend try\nset l to ""\ntry\nset l to location of e\nend try\nset o to o & (summary of e) & character id 31 & ((start date of e) - a) & character id 31 & ((end date of e) - a) & character id 31 & (allday event of e) & character id 31 & l & character id 31 & d & character id 30\nend repeat\nend repeat\nend tell\no`, { quit: true });
+    const now = Date.now(); return last = t.split('\x1e').filter((x) => x.trim()).map((x) => { const [title, s, e, all, where, d] = x.split('\x1f'); const start = now + parseFloat(s.replace(',', '.')) * 1000; return { id: `${title}|${Math.round(start / 6e4)}`, title: title.trim(), start, end: now + parseFloat(e.replace(',', '.')) * 1000, allDay: all === 'true', where: where === 'missing value' ? '' : where, join: joinOf(where, d) }; });
   }
   return [];
 }
 let cache = { at: 0, list: [], errors: 0 };
 export async function upcoming({ links = [], own = false, force = false }) {
   if (!force && Date.now() - cache.at < 240e3) return cache;
-  const from = Date.now(), to = from + 2 * 864e5, got = await Promise.allSettled([...links.map((l) => fetchText(l).then((t) => read(t, from, to))), ...(own ? [system(2)] : [])]);
+  const from = Date.now(), to = from + 2 * 864e5, got = await Promise.allSettled([...links.map((l) => fetchText(l).then((t) => read(t, from, to))), ...(own ? [system(2, force)] : [])]);
   const list = got.flatMap((g) => (g.status === 'fulfilled' ? g.value : [])), errors = got.filter((g) => g.status === 'rejected'); errors.forEach((e) => console.error('calendar', e.reason?.message));
   const seen = new Set(), uniq = list.filter((e) => { const k = `${e.title}|${Math.round(e.start / 6e4)}`; if (seen.has(k) || e.end <= from) return false; seen.add(k); return true; }).sort((a, b) => a.start - b.start || a.end - b.end);
   // If every source failed, for example with no internet, keep showing what was known.

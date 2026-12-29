@@ -20,7 +20,7 @@ export const uri = (l) => { const m = /(?:open\.spotify\.com\/(?:intl-\w+\/)?|sp
 export async function lists() {
   const m = most(), o = { fav: prefs.fav ?? null, most: isWin ? { album: m?.album ?? null, artist: m?.artist ?? null } : null, names: [], app: isWin ? 'Spotify' : 'Music', why: null, link: isMac };
   if (isWin) { const r = await tunes('list', { wait: 5000 }); if (r?.ok) o.names = [r.names].flat().slice(0, 60); else o.why = r?.why ?? 'closed'; }
-  else if (isMac) o.names = await host.osa('set text item delimiters to linefeed\ntell application "Music" to return (name of user playlists whose smart is false or smart is true) as text').then((t) => t.split('\n').map((x) => x.trim()).filter((x) => x && !/^(Library|Music)$/.test(x)).slice(0, 60), () => []);
+  else if (isMac) o.names = await host.awake('Music', 'set text item delimiters to linefeed\ntell application "Music" to return (name of user playlists whose smart is false or smart is true) as text').then((t) => t.split('\n').map((x) => x.trim()).filter((x) => x && !/^(Library|Music)$/.test(x)).slice(0, 60), () => []);
   return o;
 }
 export function choose(f) { if (f?.kind === 'most') prefs.fav = { kind: 'most' }; else if (f?.kind === 'list' && f.name) prefs.fav = { kind: 'list', name: String(f.name).slice(0, 200) }; else if (f?.kind === 'link') { const u = uri(f.link); if (!u) return { error: 'Copy the link from Spotify: Share, then Copy link.' }; prefs.fav = { kind: 'link', uri: u, name: 'My Spotify playlist' }; } save(); return now(); }
@@ -40,7 +40,7 @@ async function plays(before) { for (let i = 0; i < 50; i++) { const s = song(); 
 export async function play() { const t = Date.now(), r = await start(); try { fs.writeFileSync(path.join(app.getPath('userData'), 'music-last.txt'), `${new Date().toISOString()} ${prefs.fav?.kind ?? 'none'} ${r.ok ? 'ok' : r.pick ? 'pick' : 'error'} ${r.how ?? ''} ${Date.now() - t} ms\n`); } catch {} return r; }
 async function start() {
   const f = prefs.fav; if (!f) return { pick: true }; const before = song() ? { ...song() } : null, m = f.kind === 'most' ? most() : null; const mix = f.kind === 'most' && !m;
-  if (isMac) { await host.osa(f.kind === 'link' ? `tell application "Spotify" to play track ${q(f.uri)}` : `tell application "Music" to play playlist ${q(f.name)}`).catch(() => { throw new Friendly(`${f.kind === 'link' ? 'Spotify' : 'Music'} did not answer. Your Mac may ask you to allow Mote once.`); }); return { ok: true, note: `Playing ${f.name}` }; }
+  if (isMac) { await host.awake(f.kind === 'link' ? 'Spotify' : 'Music', f.kind === 'link' ? `tell application "Spotify" to play track ${q(f.uri)}` : `tell application "Music" to play playlist ${q(f.name)}`).catch(() => { throw new Friendly(`${f.kind === 'link' ? 'Spotify' : 'Music'} did not answer. Your Mac may ask you to allow Mote once.`); }); return { ok: true, note: `Playing ${f.name}` }; }
   if (mix) return liked(before); const name = m ? m.album : f.name; let r = await tunes(m ? 'list' : 'play', { name, wait: m ? 0 : 5000 });
   if (!r.ok && r.why === 'closed') { if (!(await open())) return { error: 'Mote could not find Spotify on this computer.' }; r = await tunes(m ? 'list' : 'play', { name: m ? '' : name, wait: 25000, opening: true }); }
   if (m) return album(m, before); if (!r.ok) return { how: r.why, error: r.why === 'closed' ? 'Spotify did not open.' : `${name} is not in the list Spotify shows. Scroll to it in Your Library once, or choose another.` };
