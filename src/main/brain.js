@@ -3,16 +3,16 @@ import { app } from 'electron';
 import { spawn } from 'node:child_process'; import { Worker } from 'node:worker_threads'; import { randomBytes } from 'node:crypto'; import net from 'node:net'; import os from 'node:os'; import fs from 'node:fs'; import path from 'node:path';
 import { Friendly, isWin, isMac, run } from './util.js';
 
-const HUB = 'https://huggingface.co/unsloth', GH = 'https://github.com/ggml-org/llama.cpp/releases/download/b13758';
+const HUB = 'https://huggingface.co/unsloth', INTEL = isMac && process.arch === 'x64', REV = INTEL ? 'b13171' : 'b13758', GH = `https://github.com/ggml-org/llama.cpp/releases/download/${REV}`;   // b13171 is the last engine that was made for Macs with an Intel chip
 // Each is one exact version, and only used if it is byte for byte the one that was tested.
 export const FILES = {
-  engine: isWin ? { url: `${GH}/llama-b13758-bin-win-vulkan-x64.zip`, size: 31212932, sum: 'f868abcb3ec32af029ce12c76dda66067c9ee930f191ea5f33f76c8866365f27' } : { url: `${GH}/llama-b13758-bin-macos-arm64.tar.gz`, size: 17934585, sum: '9ed8f1516bb0840bdac44c638529d03fd37d09ed69e07a658e098b7bf9a9c7e3' },
+  engine: INTEL ? { url: `${GH}/llama-${REV}-bin-macos-x64.tar.gz`, size: 12864698, sum: 'bae9cd399cb4d676a85c736edbc7c0ef4e186a5be615efd0b8d17bdaaff04b86' } : isWin ? { url: `${GH}/llama-b13758-bin-win-vulkan-x64.zip`, size: 31212932, sum: 'f868abcb3ec32af029ce12c76dda66067c9ee930f191ea5f33f76c8866365f27' } : { url: `${GH}/llama-b13758-bin-macos-arm64.tar.gz`, size: 17934585, sum: '9ed8f1516bb0840bdac44c638529d03fd37d09ed69e07a658e098b7bf9a9c7e3' },
   good: { url: `${HUB}/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf`, size: 2497281120, sum: '3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597' },
   light: { url: `${HUB}/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf`, size: 1280835840, sum: 'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223' },
 };
 /** The same good model, when the Ollama app already fetched it. It is shared, not copied: it takes no extra room, and stays if Ollama is removed. */
 const TWIN = { name: 'sha256-85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9', size: 2497280480 };
-const REV = 'b13758', EXE = isWin ? 'llama-server.exe' : 'llama-server', KEEP = /^(llama-server(\.exe|-impl\.dll)?|ggml(-base|-vulkan|-cpu-\w+)?\.dll|llama(-common)?\.dll|mtmd\.dll|libomp\.dll|lib(ggml|llama|mtmd)[\w.-]*\.dylib|LICENSE[\w-]*)$/;
+const EXE = isWin ? 'llama-server.exe' : 'llama-server', KEEP = /^(llama-server(\.exe|-impl\.dll)?|ggml(-base|-vulkan|-cpu-\w+)?\.dll|llama(-common)?\.dll|mtmd\.dll|libomp\.dll|lib(ggml|llama|mtmd)[\w.-]*\.dylib|LICENSE[\w-]*)$/;
 const dir = () => path.join(app.getPath('userData'), 'ai'), engine = () => path.join(dir(), `engine-${REV}`), file = (k) => path.join(dir(), `${k}.gguf`), sizeOf = (f) => fs.statSync(f, { throwIfNoEntry: false })?.size;
 const note = () => { try { return JSON.parse(fs.readFileSync(path.join(dir(), 'brain.json'), 'utf8')); } catch { return {}; } }, keep = (o) => { try { fs.mkdirSync(dir(), { recursive: true }); fs.writeFileSync(path.join(dir(), 'brain.json'), JSON.stringify({ ...note(), ...o })); } catch (e) { console.error('brain', e.message); } };
 const twin = () => { const f = path.join(process.env.OLLAMA_MODELS || path.join(os.homedir(), '.ollama/models'), 'blobs', TWIN.name); return sizeOf(f) === TWIN.size ? f : null; };
@@ -22,7 +22,7 @@ export const here = () => ready() && !!kind();
 
 let tell = () => {}, busy = () => false, getting = null, trouble = '';
 /** This computer is better off with the small one: little memory, or no graphics chip that can help. */
-let weak = null; async function isWeak() { if (weak == null) { const few = os.totalmem() < 9e9; if (isMac || few) weak = few; else try { const g = await app.getGPUInfo('basic'); weak = !g.gpuDevice.some((d) => d.vendorId === 0x10de || d.vendorId === 0x1002); } catch { weak = true; } } return weak; }
+let weak = null; async function isWeak() { if (weak == null) { const few = os.totalmem() < 9e9; if (isMac || few) weak = few || INTEL; else try { const g = await app.getGPUInfo('basic'); weak = !g.gpuDevice.some((d) => d.vendorId === 0x10de || d.vendorId === 0x1002); } catch { weak = true; } } return weak; }
 export async function info() { return { here: here(), kind: kind(), share: !here() && !!twin(), weak: await isWeak(), good: FILES.good.size, light: FILES.light.size, engine: ready() ? 0 : FILES.engine.size, getting: getting && { kind: getting.kind, got: getting.got, all: getting.all, held: getting.held }, trouble }; }
 const say = () => info().then((i) => tell(i)).catch(() => {});
 

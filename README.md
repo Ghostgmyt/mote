@@ -10,8 +10,8 @@ A small helper that lives at the top of your screen, on Windows and Mac. Your mu
 Open it. That is all: Mote installs itself and appears at the top of your screen.
 If Windows shows a blue box, press **More info**, then **Run anyway**.
 
-### [Mac: download Mote-Mac.dmg](https://github.com/Ghostgmyt/mote/releases/latest/download/Mote-Mac.dmg)
-For Macs with an Apple chip (M1 or newer).
+### Mac: [M1 or newer](https://github.com/Ghostgmyt/mote/releases/latest/download/Mote-Mac.dmg), or [Intel](https://github.com/Ghostgmyt/mote/releases/latest/download/Mote-Mac-Intel.dmg)
+Not sure? Apple menu, **About This Mac**. If it says **Chip**, take the first. If it says **Processor**, take Intel.
 1. Open it and drag **Mote** onto **Applications**.
 2. Open Mote from Applications. The first time, your Mac says it cannot check it. Press **Done**.
 3. Open **System Settings, Privacy & Security**, scroll down and press **Open Anyway**. Only this once.
