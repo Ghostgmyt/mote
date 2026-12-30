@@ -23,7 +23,7 @@ export const here = () => ready() && !!kind();
 let tell = () => {}, busy = () => false, getting = null, trouble = '';
 /** This computer is better off with the small one: little memory, or no graphics chip that can help. */
 let weak = null; async function isWeak() { if (weak == null) { const few = os.totalmem() < 9e9; if (isMac || few) weak = few || INTEL; else try { const g = await app.getGPUInfo('basic'); weak = !g.gpuDevice.some((d) => d.vendorId === 0x10de || d.vendorId === 0x1002); } catch { weak = true; } } return weak; }
-export async function info() { return { here: here(), kind: kind(), share: !here() && !!twin(), weak: await isWeak(), good: FILES.good.size, light: FILES.light.size, engine: ready() ? 0 : FILES.engine.size, getting: getting && { kind: getting.kind, got: getting.got, all: getting.all, held: getting.held }, trouble }; }
+export async function info() { return { here: here(), kind: kind(), share: !here() && !!twin(), weak: await isWeak(), slow: INTEL, good: FILES.good.size, light: FILES.light.size, engine: ready() ? 0 : FILES.engine.size, getting: getting && { kind: getting.kind, got: getting.got, all: getting.all, held: getting.held }, trouble }; }
 const say = () => info().then((i) => tell(i)).catch(() => {});
 
 function fetchOne(job, key, to, before) {
